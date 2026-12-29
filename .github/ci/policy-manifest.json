@@ -4,7 +4,7 @@
     ".github/workflows/ci.yml": "070f627352ba80c82ee2ea9e0533fccfff717ae0b2ceaa41aaeacd30fb0356cb",
     ".github/workflows/nightly.yml": "f601444eea004fb2680788591d3210438baa6e1ad53e38704473e0507461bd94",
     ".github/workflows/production-verify.yml": "82ac78818353ea670a41472ae0a1590c9fef99a94247db5e1d05cb462c081a3d",
-    "openspec/config.yaml": "73e6bb916c0a2378f31d56ed09ad4b02dae0f4e234f55dcfcd30ac9c88a2c55a",
+    "openspec/config.yaml": "7111ea97a4f0931936b8e26b2c6e87067c38c210ceb044b5493eff910e4d615c",
     "scripts/ci/aggregate-quality-gate.mjs": "e0ca14905fe89535af6f934a5a6262621e74693e268adbb3feae641e81482b93",
     "scripts/ci/check-github-settings.mjs": "4447cc36a2236d32a54fdfdbe0d3450a72f2e5ea2bc84e2d5c7f621488b33011",
     "scripts/ci/classify-risk.mjs": "2d7cb6c086707c35ff660ab08bb5ad457bb7b8981b3760836f1e17cdad7a32e6",
