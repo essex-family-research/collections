@@ -1,14 +1,15 @@
 import type { APIRoute } from "astro";
+import { env as workerEnv } from "cloudflare:workers";
 import {
   decodeCursor,
   searchFingerprint,
 } from "../../../lib/wills/server/cursor";
 import {
   allowRequest,
+  catalogueEnabled,
   clientIp,
   error,
   json,
-  publicCatalogueEnabled,
   requestEnv,
   SEARCH_TTL,
 } from "../../../lib/wills/server/http";
@@ -16,6 +17,7 @@ import {
   InvalidSearchInput,
   parseSearchInput,
 } from "../../../lib/wills/server/input";
+import { requireMember } from "../../../lib/wills/server/identity";
 import { dbFromUrl, search } from "../../../lib/wills/server/repository";
 
 export const prerender = false;
@@ -23,10 +25,18 @@ export const GET: APIRoute = async ({ request, locals }) => {
   const start = performance.now();
   let status = 200;
   try {
-    const env = requestEnv(locals);
-    if (!publicCatalogueEnabled(env)) {
+    const env = { ...requestEnv(locals), ...(workerEnv as unknown as Record<string,string>) };
+    // Fail closed first: flag off is 503 before anything else runs.
+    if (!catalogueEnabled(env)) {
       status = 503;
       return error("service_unavailable");
+    }
+    // Guest metadata is closed: a verified member identity is required
+    // before input parsing, rate-limit accounting, and any DB lookup.
+    const identity = await requireMember(request, env);
+    if (identity instanceof Response) {
+      status = identity.status;
+      return identity;
     }
     const input = parseSearchInput(new URL(request.url));
     if (!allowRequest(clientIp(request))) {

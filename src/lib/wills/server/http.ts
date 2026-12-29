@@ -6,6 +6,7 @@ import {
 
 const buckets = new Map<string, { count: number; reset: number }>();
 /** Best-effort isolate guard. A distributed Cloudflare edge limit is required before release. */
+/** Member metadata endpoints stay rate limited before any DB access. */
 export function allowRequest(ip: string, now = Date.now()): boolean {
   if (buckets.size > 10000)
     for (const [key, value] of buckets)
@@ -20,11 +21,18 @@ export function allowRequest(ip: string, now = Date.now()): boolean {
   old.count++;
   return true;
 }
-export function json(value: unknown, seconds: number): Response {
+/**
+ * Member-only success responses are never shared: every caller is behind
+ * `requireMember`, so the body is per-member private data.
+ * `seconds` is retained for call-site stability (contract TTL ceilings) but
+ * no longer produces a shared cache header.
+ */
+export function json(value: unknown, seconds?: number): Response {
+  void seconds;
   return new Response(JSON.stringify(value), {
     headers: {
       "Content-Type": "application/json; charset=utf-8",
-      "Cache-Control": `public, max-age=${seconds}`,
+      "Cache-Control": "private, no-store",
       "X-Content-Type-Options": "nosniff",
     },
   });
@@ -51,12 +59,30 @@ export function error(code: PublicApiErrorCode): Response {
 export const SEARCH_TTL = SEARCH_CACHE_SECONDS;
 export const FACETS_TTL = FACETS_CACHE_SECONDS;
 export function requestEnv(locals: unknown): Record<string, string> {
-  return ((locals as { runtime?: { env?: Record<string, string> } }).runtime
-    ?.env ?? {}) as Record<string, string>;
+  try {
+    return ((locals as { runtime?: { env?: Record<string, string> } }).runtime
+      ?.env ?? {}) as Record<string, string>;
+  } catch {
+    return {};
+  }
 }
-/** Keep the public DB endpoints closed until distributed edge limits and release checks are verified. */
-export function publicCatalogueEnabled(env: Record<string, string>): boolean {
-  return env.WILLS_PUBLIC_CATALOGUE_ENABLED === "true";
+/** Full runtime env including non-string bindings (e.g. the `ARCHIVES` R2 bucket). */
+export function runtimeEnv(locals: unknown): Record<string, unknown> {
+  try {
+    return ((locals as { runtime?: { env?: Record<string, unknown> } }).runtime
+      ?.env ?? {}) as Record<string, unknown>;
+  } catch {
+    return {};
+  }
+}
+/**
+ * Keep the catalogue endpoints closed until member-only auth, distributed
+ * edge limits, and release checks are verified. Only the exact string
+ * `"true"` enables the service; unset/empty/false (the production default)
+ * keeps it closed.
+ */
+export function catalogueEnabled(env: Record<string, unknown>): boolean {
+  return env.WILLS_CATALOGUE_ENABLED === "true";
 }
 export function clientIp(request: Request): string {
   // CF-Connecting-IP is set by Cloudflare ingress; local development uses a single bucket.

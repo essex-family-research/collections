@@ -1,0 +1,96 @@
+# Wills identity contract (platform companion)
+
+Status: pilot, **flag OFF by default** (`WILLS_CATALOGUE_ENABLED=false`).
+Approved by Michael, 2026-12-29. This document is the collections-side
+companion contract for platform identity signing. It does **not** modify any
+platform code; the platform repository implements the signing side against
+this contract and links back here with its own change URL/commit.
+
+## Scope and routing
+
+- Same-host routing: the platform routes `/wills` and `/api/wills/*` to
+  collections on the shared hostname. Collections serves
+  `GET/HEAD /api/wills/{id}/pdf?download=0|1` itself (collections-owned in
+  this pilot; R2 access goes through the Worker `ARCHIVES` binding, never a
+  presigned or browser-direct URL).
+- Direct host access — a request that reaches collections **without** a valid
+  signed identity header — is a `401`, always. Collections fails closed:
+  missing secret, missing header, malformed token, bad signature, expired or
+  oversized claims, unknown role, or a replayed nonce are all the same
+  `401`/`null`.
+
+## Identity header contract
+
+Two headers, added by the platform at the edge before the request reaches
+collections:
+
+| Header | Value |
+| --- | --- |
+| `x-essex-identity` | base64url-encoded JSON: `{sub, role, aud, iat, exp, nonce}` |
+| `x-essex-signature` | base64url-encoded HMAC-SHA256 over the ASCII string `"v1." + <x-essex-identity header value, byte-for-byte>` |
+
+Claim rules (verified by `src/lib/wills/server/identity.ts`):
+
+- `sub`: subject identifier, 1–128 characters, no control characters.
+- `role`: exactly `member` or `owner`.
+- `aud`: exactly `collections-wills`.
+- `iat`, `exp`: integer Unix seconds. `exp - iat` must be `<= 60` seconds and
+  `exp > iat`; the token is rejected once `exp` is reached; `iat` may be at
+  most 5 seconds in the future (clock skew allowance).
+- `nonce`: 16–128 characters, no control characters. Fresh per signature.
+  Collections keeps a bounded, per-isolate replay cache: a nonce can be used
+  once; a full cache rejects new nonces (fail closed).
+
+Verification uses WebCrypto HMAC-SHA256 with `WILLS_IDENTITY_HMAC_SECRET`
+(shared with the platform) and a constant-time signature comparison. Every
+range request re-verifies the identity — nothing is cached across requests or
+users.
+
+## Enforcement points
+
+- `GET /api/wills/search` and `GET /api/wills/facets`: flag off ⇒ `503`
+  (uncached) first; flag on ⇒ verified member identity required before input
+  parsing, rate-limit accounting, and **any** database lookup (`401`
+  otherwise). Success bodies are `Cache-Control: private, no-store`; the
+  per-IP isolate limiter still applies before DB work.
+- `GET/HEAD /api/wills/{id}/pdf`: flag off ⇒ `503`; unverified identity ⇒
+  `401` **before any lookup**; rate limit ⇒ `429`; non-UUID id ⇒ `400`;
+  missing `WILLS_DATABASE_URL` or `ARCHIVES` binding ⇒ `503`; unknown,
+  unpublished, or **held** document (e.g. DOCX originals) ⇒ `404`; then
+  `200`/`206` (single `bytes=` range incl. open-ended and suffix; multi-range
+  and malformed ranges ⇒ `416` with `Content-Range: bytes */size`),
+  `If-None-Match` hit ⇒ `304`, `HEAD` ⇒ headers only. Responses carry
+  `Content-Type` from the stored mime, `Content-Disposition`
+  inline/attachment by `?download=1`, `Accept-Ranges: bytes`,
+  `Cache-Control: private, no-store`, and `X-Content-Type-Options: nosniff`.
+- Audit: every PDF access emits one `console.info` JSON line
+  `{event:"wills_document_access", sub, willId, status, range}` — the R2 key
+  is never logged or returned.
+
+## Secrets and bindings (collections side)
+
+| Name | Kind | Notes |
+| --- | --- | --- |
+| `WILLS_IDENTITY_HMAC_SECRET` | Worker secret | Shared with the platform; never committed, never logged. Unset ⇒ verification fails closed. |
+| `WILLS_DATABASE_URL` | Worker secret | Neon connection for the catalogue read model. Unset ⇒ `503`. |
+| `WILLS_CATALOGUE_ENABLED` | var (text) | Default `"false"` in `cloudflare.config.ts`; only the exact string `"true"` enables the endpoints. |
+| `ARCHIVES` | R2 binding | Bucket `essex-archives`; originals under `wills/` are private; collections reads via the binding only. |
+| `WILLS_DEV_DATABASE_URL` / `WILLS_DEV_BRANCH_ID` | env (scripts only) | Disposable dev branch guard for importers; production branch names rejected. |
+
+## Production gates (owner: Michael)
+
+The pilot ships flag **OFF**. Before setting `WILLS_CATALOGUE_ENABLED=true` in
+Production, the owner must approve, with recorded evidence:
+
+1. Migration `002_collections_schema.sql` applied on the target branch and
+   role grants verified (reader cannot touch `collections.wills_documents`;
+   no DELETE grants anywhere).
+2. Platform signing implemented against this contract and verified with a
+   real member session plus a direct-host anonymous `401` probe.
+3. Private R2 proof: `essex-archives/wills/` denies anonymous reads; legacy
+   public media remediated.
+4. Distributed rate limiting (the per-isolate limiter is a secondary guard
+   only), CSP, and same-host routing verified on the target account.
+
+No production credential, role, or permission change is made by this
+repository without explicit owner approval.

@@ -6,29 +6,62 @@ Lets visitors discover digitized Wills through a public, responsive catalogue wi
 
 ## ADDED Requirements
 
-### Requirement: Public catalogue access
+### Requirement: Member-gated catalogue access
 
-The system SHALL let visitors browse Wills metadata and search without signing in; public responses MUST exclude PDF bytes, private storage keys, and member data.
+The system SHALL serve Wills metadata only to requests carrying a verified platform-signed member identity, behind the fail-closed `WILLS_CATALOGUE_ENABLED` flag; metadata responses MUST exclude PDF bytes, private storage keys, and member data and MUST never be shared-cached.
 
-#### Scenario: Anonymous visitor searches
+#### Scenario: Guest requests metadata
 
-- **WHEN** an unsigned visitor opens the Wills page and submits a query
-- **THEN** matching public metadata is displayed without a sign-in prompt
+- **WHEN** an unsigned visitor (or a direct host request without valid signed identity headers) calls the search or facets endpoint
+- **THEN** the endpoint returns an uncached 401 without querying the database, even when the catalogue flag is on
+
+#### Scenario: Flag is off
+
+- **WHEN** `WILLS_CATALOGUE_ENABLED` is unset, empty, or anything other than the exact string `true`
+- **THEN** the search and facets endpoints return an uncached 503 before identity verification, rate-limit accounting, or any database lookup
+
+#### Scenario: Verified member searches
+
+- **WHEN** a request carries a valid `x-essex-identity`/`x-essex-signature` pair for audience `collections-wills` while the flag is on
+- **THEN** matching metadata is returned with `Cache-Control: private, no-store`, still rate limited and bounded as specified
 
 #### Scenario: Release prerequisites are not verified
 
-- **WHEN** the public Wills API is deployed before distributed edge rate limiting and catalogue privacy checks are approved
-- **THEN** the search and facets endpoints return an uncached unavailable response without querying the database, even if a database URL is present
+- **WHEN** the Wills API is deployed before distributed edge rate limiting and catalogue privacy checks are approved
+- **THEN** the search and facets endpoints keep failing closed with an uncached unavailable response without querying the database, even if a database URL is present
 
-#### Scenario: Public response excludes private fields
+#### Scenario: Metadata response excludes private fields
 
-- **WHEN** a client requests a catalogue result
-- **THEN** the response contains only approved public metadata and an opaque Will identifier
+- **WHEN** an authorized client requests a catalogue result
+- **THEN** the response contains only approved public metadata and an opaque Will identifier, never an R2 key or another member's data
 
 #### Scenario: Unpublished record
 
 - **WHEN** a Will is unpublished
 - **THEN** it appears in neither results, totals, nor facet counts
+
+### Requirement: Signed identity verification
+
+The system SHALL verify `x-essex-identity`/`x-essex-signature` headers with HMAC-SHA256 over `"v1." + <identity header value>` keyed by `WILLS_IDENTITY_HMAC_SECRET`, and SHALL fail closed to "no identity" for any missing, malformed, or unverifiable input.
+
+#### Scenario: Claim validation
+
+- **WHEN** a signed identity is presented
+- **THEN** it is accepted only when the audience is `collections-wills`, the lifetime `exp - iat` is at most 60 seconds, `iat` is no more than 5 seconds in the future, the token is unexpired, the role is `member` or `owner`, and the nonce is 16-128 characters
+#### Scenario: Tampered identity header
+
+- **WHEN** any byte of the identity header or its signature is altered
+- **THEN** verification fails closed and the request is treated as a guest
+
+#### Scenario: Replayed nonce
+
+- **WHEN** a previously verified nonce is presented again within its validity window
+- **THEN** the identity is rejected from the bounded replay cache without a database lookup
+
+#### Scenario: Missing secret
+
+- **WHEN** `WILLS_IDENTITY_HMAC_SECRET` is unset or empty
+- **THEN** verification fails closed; no request is ever authorized by an unsigned header
 
 ### Requirement: Mockup-aligned discovery interface
 
