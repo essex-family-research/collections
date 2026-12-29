@@ -1,0 +1,42 @@
+{
+  "request": { "method": "GET", "path": "/api/wills/search", "query": {} },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json",
+      "Cache-Control": "public, max-age=60"
+    },
+    "body": {
+      "items": [
+        {
+          "id": "5f2b1c8e-9d47-4a6b-8c31-2e7a90b5d001",
+          "surname": "Fairweather",
+          "firstName": "Martha",
+          "year": 1603,
+          "century": 17,
+          "parish": "St Margaret's",
+          "occupation": "Weaver",
+          "county": "Essex",
+          "archive": "Essex Record Office",
+          "reference": "EX/DP/1603/142",
+          "hasPdf": true
+        },
+        {
+          "id": "5f2b1c8e-9d47-4a6b-8c31-2e7a90b5d003",
+          "surname": "Dorrington",
+          "firstName": "Hester",
+          "year": 1744,
+          "century": 18,
+          "parish": "St Mary le Tower",
+          "occupation": "Mercery",
+          "county": "Suffolk",
+          "archive": "Suffolk History Centre",
+          "reference": "SF/DP/1744/311",
+          "hasPdf": true
+        }
+      ],
+      "nextCursor": "eyJyZXYiOjF9",
+      "total": 137
+    }
+  }
+}

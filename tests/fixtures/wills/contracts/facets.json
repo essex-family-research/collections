@@ -1,0 +1,25 @@
+{
+  "request": { "method": "GET", "path": "/api/wills/facets", "query": {} },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json",
+      "Cache-Control": "public, max-age=300"
+    },
+    "body": {
+      "parish": [
+        { "value": "St Margaret's", "count": 12 },
+        { "value": "St Clement", "count": 8 }
+      ],
+      "archive": [
+        { "value": "Essex Record Office", "count": 41 },
+        { "value": "Norfolk Record Office", "count": 27 }
+      ],
+      "century": [
+        { "value": "17", "count": 40 },
+        { "value": "18", "count": 33 },
+        { "value": "unknown", "count": 6 }
+      ]
+    }
+  }
+}

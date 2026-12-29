@@ -1,0 +1,221 @@
+/**
+ * Wills PDF viewer overlay styles (lane C, task 4.4).
+ *
+ * Scoped to `.wills-viewer*` / `[data-wills-viewer-overlay]` so it never
+ * touches lane A's catalogue styles. Imported once by `src/scripts/viewer/index.ts`
+ * (external stylesheet — no inline `<style>` or style attributes are emitted,
+ * see `docs/wills/pdf-viewer-config.md` for CSP notes).
+ *
+ * Motion is opt-in: animations only exist under `prefers-reduced-motion:
+ * no-preference`, and an explicit `reduce` block disables all animation and
+ * transitions.
+ */
+
+[data-wills-viewer-overlay] {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  padding-top: calc(env(safe-area-inset-top, 0px) + 16px);
+  padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 16px);
+  background: rgba(16, 16, 16, 0.72);
+}
+
+[data-wills-viewer-overlay][hidden] {
+  display: none;
+}
+
+.wills-viewer {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: 60rem;
+  max-height: 92vh;
+  overflow: auto;
+  background: #ffffff;
+  color: #161616;
+  border-radius: 8px;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.35);
+}
+
+.wills-viewer:focus {
+  outline: none;
+}
+
+.wills-viewer:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 4px;
+}
+
+.wills-viewer__bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 16px;
+  border-bottom: 1px solid rgba(16, 16, 16, 0.15);
+}
+
+.wills-viewer__title {
+  font-weight: 600;
+}
+
+.wills-viewer__close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  font: inherit;
+  background: transparent;
+  color: inherit;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.wills-viewer__close:hover {
+  border-color: rgba(16, 16, 16, 0.35);
+}
+
+.wills-viewer__body {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 16px;
+}
+
+.wills-viewer__message {
+  margin: 0;
+  line-height: 1.5;
+}
+
+.wills-viewer__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.wills-viewer__actions:empty {
+  display: none;
+}
+
+.wills-viewer__actions button,
+.wills-viewer__actions a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 8px 16px;
+  font: inherit;
+  color: inherit;
+  text-decoration: none;
+  background: transparent;
+  border: 1px solid currentColor;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.wills-viewer__stage {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.wills-viewer__stage:focus {
+  outline: none;
+}
+
+.wills-viewer__stage:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 4px;
+}
+
+.wills-viewer__canvas {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin: 0 auto;
+  background: #ffffff;
+  border: 1px solid rgba(16, 16, 16, 0.2);
+}
+
+.wills-viewer__pager {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+}
+
+.wills-viewer__page-btn {
+  min-width: 44px;
+  min-height: 44px;
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  border: 1px solid currentColor;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.wills-viewer__page-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.wills-viewer button:focus-visible,
+.wills-viewer a:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+
+@media (prefers-color-scheme: dark) {
+  .wills-viewer {
+    background: #1c1c1c;
+    color: #f2f2f2;
+    border-color: rgba(242, 242, 242, 0.25);
+  }
+
+  .wills-viewer__bar {
+    border-bottom-color: rgba(242, 242, 242, 0.2);
+  }
+
+  .wills-viewer__canvas {
+    background: #1c1c1c;
+    border-color: rgba(242, 242, 242, 0.25);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  [data-wills-viewer-overlay] {
+    animation: wills-viewer-fade 140ms ease-out;
+  }
+
+  .wills-viewer {
+    animation: wills-viewer-rise 140ms ease-out;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-wills-viewer-overlay],
+  .wills-viewer,
+  .wills-viewer * {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+@keyframes wills-viewer-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes wills-viewer-rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}

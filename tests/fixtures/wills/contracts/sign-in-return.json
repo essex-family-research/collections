@@ -1,0 +1,20 @@
+{
+  "notes": "Safe sign-in return allowlist (wills-access-ui). The client only ever produces same-origin /wills return paths preserving will, action, and catalogue state.",
+  "allowed": [
+    "/wills",
+    "/wills?will=5f2b1c8e-9d47-4a6b-8c31-2e7a90b5d001&action=view",
+    "/wills?q=martha&parish=St+Margaret%27s&sort=surname-az&will=5f2b1c8e-9d47-4a6b-8c31-2e7a90b5d001&action=download"
+  ],
+  "rejected": [
+    "https://evil.example/wills",
+    "//evil.example/wills",
+    "/admin",
+    "/",
+    "wills",
+    "",
+    "javascript:alert(1)",
+    "/platform/sign-in?returnTo=https://evil.example"
+  ],
+  "signInProgress": "/sign-in?returnTo=<encoded safe path>",
+  "fallbackWhenRejected": "/wills"
+}
