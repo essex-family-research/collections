@@ -1,0 +1,12 @@
+{
+  "base": "main",
+  "head": "fixture/api-route",
+  "files": [
+    {
+      "path": "src/pages/api/documents.ts",
+      "status": "M",
+      "added": ["  const rows = await sql`SELECT id, title FROM documents WHERE id = $1`;"],
+      "removed": ["  const rows = [];"]
+    }
+  ]
+}

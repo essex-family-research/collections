@@ -1,0 +1,12 @@
+{
+  "base": "main",
+  "head": "fixture/workflow-edit",
+  "files": [
+    {
+      "path": ".github/workflows/ci.yml",
+      "status": "M",
+      "added": ["      - uses: actions/checkout@v5"],
+      "removed": ["      - uses: actions/checkout@v4"]
+    }
+  ]
+}

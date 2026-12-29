@@ -1,0 +1,48 @@
+name: Production verification
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: Expected deployed commit SHA (defaults to the dispatching ref's SHA)
+        type: string
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: production-verify
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout deployed commit
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Setup Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22.24.0
+      # Fail closed with a clear blocker when the one-time owner setup
+      # (PRODUCTION_URL repository variable) has not been done: the script
+      # reports "PRODUCTION_URL is not configured" and exits non-zero rather
+      # than silently skipping verification.
+      - name: Verify production identity and health
+        env:
+          PRODUCTION_URL: ${{ vars.PRODUCTION_URL }}
+          # Passed via env var only: GitHub expressions are never interpolated
+          # into the run script itself (injection guard).
+          EXPECTED_COMMIT_SHA: ${{ inputs.commit || github.sha }}
+        run: |
+          if [ -z "${PRODUCTION_URL}" ]; then
+            echo "::error::PRODUCTION_URL repository variable is not set — production verification cannot run. Complete the one-time owner setup documented in docs/ci/cloudflare-deployment.md."
+            exit 1
+          fi
+          node scripts/ci/verify-production.mjs --attempts 30

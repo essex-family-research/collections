@@ -1,0 +1,12 @@
+{
+  "base": "main",
+  "head": "fixture/docs-only",
+  "files": [
+    {
+      "path": "docs/ci/testing.md",
+      "status": "M",
+      "added": ["Document a command."],
+      "removed": ["Old sentence."]
+    }
+  ]
+}

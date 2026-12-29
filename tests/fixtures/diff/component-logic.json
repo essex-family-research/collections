@@ -1,0 +1,15 @@
+{
+  "base": "main",
+  "head": "fixture/component-logic",
+  "files": [
+    {
+      "path": "src/components/SearchFilters.astro",
+      "status": "M",
+      "added": [
+        "  const query = Astro.url.searchParams.get('q') ?? '';",
+        "  const results = items.filter((item) => item.title.includes(query));"
+      ],
+      "removed": ["  const query = '';"]
+    }
+  ]
+}

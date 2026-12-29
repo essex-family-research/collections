@@ -1,0 +1,12 @@
+{
+  "base": "main",
+  "head": "fixture/single-line-auth",
+  "files": [
+    {
+      "path": "src/components/DocumentCard.ts",
+      "status": "M",
+      "added": ["  if (!session.permissions.canDownload(doc)) return deny();"],
+      "removed": ["  if (false) return deny();"]
+    }
+  ]
+}
