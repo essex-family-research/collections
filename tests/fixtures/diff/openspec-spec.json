@@ -1,0 +1,12 @@
+{
+  "base": "main",
+  "head": "fixture/openspec-spec",
+  "files": [
+    {
+      "path": "openspec/changes/example/specs/ci/example/spec.md",
+      "status": "M",
+      "added": ["### Requirement: Example requirement", "Something about behavior."],
+      "removed": []
+    }
+  ]
+}

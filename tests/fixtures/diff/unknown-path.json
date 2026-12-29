@@ -1,0 +1,12 @@
+{
+  "base": "main",
+  "head": "fixture/unknown-path",
+  "files": [
+    {
+      "path": "assets/mystery.bin",
+      "status": "A",
+      "added": ["binary-placeholder"],
+      "removed": []
+    }
+  ]
+}

@@ -1,32 +1,41 @@
+# Opt out of YAML schema-store auto-detection: SchemaStore's Crowdsec entry
+# matches "**/collections/*/*.yaml" and mis-applies to this repository path.
+# yaml-language-server: $schema=none
 schema: spec-driven
 
-# Project context (optional)
-# Add only constraints that should guide OpenSpec artifacts and workflows.
-# Include constraints an agent cannot infer by reading the code.
-# Keep general project documentation and discoverable codebase facts out.
-# Example:
-#   context: |
-#     Designs and tasks must cover Windows, macOS, and Linux
-#     Write all artifacts in Spanish
+# Project constraints for OpenSpec artifacts and agent workflows.
+# Keep durable delivery rules here; general project facts stay in AGENTS.md/docs.
+context: |
+  Collections delivery follows the autonomous CI/CD architecture defined by the
+  establish-autonomous-ci-cd change and the ci/* capabilities under openspec/specs.
+  Constraints for every change:
+  - Classify risk deterministically from the actual git diff; AI may escalate risk
+    but never lower a deterministic level. Unknown scope defaults to the Full CI Suite.
+  - Never weaken, skip, or fake a required quality gate; never treat an unexpected
+    skip as a pass.
+  - Small frontend-only edits that do not change behavior or specified requirements
+    do not require a new OpenSpec change.
+  - New features, behavior changes, API contracts, database schema, authentication,
+    security, or architecture changes require an OpenSpec change.
+  - Never commit secrets, never modify sibling Essex Family Search repositories,
+    never bypass protections, and never auto-merge Critical delivery-policy changes
+    without independent QA.
+  - Run the risk-appropriate local quality gates before opening a Pull Request.
 
-# Per-artifact rules (optional)
-# Add custom rules for specific artifacts.
-# Example:
-#   rules:
-#     proposal:
-#       - Keep proposals under 500 words
-#       - Always state what is out of scope
-#     tasks:
-#       - Break tasks into chunks of max 2 hours
+rules:
+  proposal:
+    - State the expected risk level and security/impact boundaries.
+    - State what is out of scope.
+  design:
+    - Record GitHub or Cloudflare plan limitations as blockers instead of assuming
+      the capability exists.
+  tasks:
+    - Each tracked task must state how completion is verified.
 
-# Per-operation guidance (optional)
-# Add advisory guidance for how apply and archive work should be conducted.
-# This is separate from artifact rules above.
-# Example:
-#   operations:
-#     apply:
-#       guidance:
-#         - Keep test summaries concise
-#     archive:
-#       guidance:
-#         - Summarize the archive outcome before finishing
+operations:
+  apply:
+    guidance:
+      - Run the local gates selected by the risk classifier and report only executed results.
+  archive:
+    guidance:
+      - Confirm the change's tasks and verification evidence are complete before archiving.

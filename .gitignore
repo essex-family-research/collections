@@ -28,3 +28,12 @@ worker-configuration.d.ts
 
 # Cloudflare generated files
 .cloudflare/
+
+# local task ledger (no secrets stored)
+.muse/
+
+# test artifacts
+test-results/
+playwright-report/
+blob-report/
+.last-run.json

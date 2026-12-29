@@ -1,0 +1,24 @@
+{
+  "schema": "essex-collections.policy.v1",
+  "files": {
+    ".github/workflows/ci.yml": "070f627352ba80c82ee2ea9e0533fccfff717ae0b2ceaa41aaeacd30fb0356cb",
+    ".github/workflows/nightly.yml": "f601444eea004fb2680788591d3210438baa6e1ad53e38704473e0507461bd94",
+    ".github/workflows/production-verify.yml": "82ac78818353ea670a41472ae0a1590c9fef99a94247db5e1d05cb462c081a3d",
+    "openspec/config.yaml": "73e6bb916c0a2378f31d56ed09ad4b02dae0f4e234f55dcfcd30ac9c88a2c55a",
+    "scripts/ci/aggregate-quality-gate.mjs": "e0ca14905fe89535af6f934a5a6262621e74693e268adbb3feae641e81482b93",
+    "scripts/ci/check-github-settings.mjs": "4447cc36a2236d32a54fdfdbe0d3450a72f2e5ea2bc84e2d5c7f621488b33011",
+    "scripts/ci/classify-risk.mjs": "2d7cb6c086707c35ff660ab08bb5ad457bb7b8981b3760836f1e17cdad7a32e6",
+    "scripts/ci/collect-failure.mjs": "4987c497529dc359aa330e7be8b40c2886b310c421f78fdbe58cc13b60649b8e",
+    "scripts/ci/configure-cloudflare-builds.mjs": "3c018632e9bf6184b6738722a66c8d07a7cc4a9bbb860df197c59ab1e33a77b6",
+    "scripts/ci/independent-qa.mjs": "b95214113b741cb6c4e4f08ca78bac4538f2b244194f21aa26ab1fae815306a2",
+    "scripts/ci/merge-pr.mjs": "98a7b2ae4c807ca3aa8cd3de9e85a7e026b3561f87f37801b718558258eca92e",
+    "scripts/ci/policy-integrity.mjs": "8e65d05f47e50b4c7efba16aabc26f0715277f223fe2070e4f326e0146281048",
+    "scripts/ci/risk-engine.mjs": "db69ed3963f3673ef44feee3829f108276d9c6990712a2dbe52cca532113376d",
+    "scripts/ci/rollback-engine.mjs": "77e141437fd16c82e53450f5976f09035b00e34eb125c8bcfa38bc33b851fa28",
+    "scripts/ci/rollback.mjs": "d6bb464f3d244ef9367c80f27963dff71000eb6d01995dac35dac08cb973b597",
+    "scripts/ci/security-scan.mjs": "30820a0bffe738570198d58d7893affa3644e09f6026e56cdbce37728c29cc37",
+    "scripts/ci/task-ledger.mjs": "da2ee3fb87e13e4a38cd5eb49085d368980aa04361ef57632bc455883d26a1f3",
+    "scripts/ci/verify-production.mjs": "e4ed2ededce97a294def19d9f08181bf6ac11a26a009d8f2cf3ec5cbaca5d180",
+    "scripts/ci/wait-for-checks.mjs": "05d843d87f7fd39c345b256ddb9743423581af481623340c405957abaae0a567"
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "base": "main",
+  "head": "fixture/css-plus-auth",
+  "files": [
+    {
+      "path": "src/styles/global.css",
+      "status": "M",
+      "added": ["  color: #16213e;"],
+      "removed": ["  color: #000000;"]
+    },
+    {
+      "path": "src/lib/access.ts",
+      "status": "M",
+      "added": ["  if (!canAccess(user, doc)) throw new Error('forbidden');"],
+      "removed": ["  if (false) throw new Error('forbidden');"]
+    }
+  ]
+}

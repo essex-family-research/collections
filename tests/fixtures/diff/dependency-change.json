@@ -1,0 +1,12 @@
+{
+  "base": "main",
+  "head": "fixture/dependency-change",
+  "files": [
+    {
+      "path": "package.json",
+      "status": "M",
+      "added": ["    \"pdfjs-dist\": \"^6.5.439\""],
+      "removed": ["    \"pdfjs-dist\": \"^6.5.438\""]
+    }
+  ]
+}

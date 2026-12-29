@@ -1,0 +1,491 @@
+# Adaptive, risk-classified CI for Collections.
+#
+# Contract (docs/ci/ci-pipeline.md):
+#   - Runs on EVERY pull request to main (no path filters) plus manual dispatch
+#     and reusable-workflow calls (nightly Full CI).
+#   - `classify` recomputes risk + gate matrix from the actual git diff; labels
+#     or matrices supplied by the PR are ignored.
+#   - Each gate job runs only when the classifier marks its gate required.
+#   - `quality-gate` always runs and is the single fail-closed decision point.
+#   - No production credentials, no deploys, permissions: contents: read only,
+#     actions pinned to immutable commit SHAs, and only the pull_request /
+#     workflow_dispatch / workflow_call events (never the untrusted-target one).
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  classify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      risk_level: ${{ steps.risk.outputs.risk_level }}
+      deterministic_level: ${{ steps.risk.outputs.deterministic_level }}
+      e2e_scope: ${{ steps.risk.outputs.e2e_scope }}
+      unit_scope: ${{ steps.risk.outputs.unit_scope }}
+      e2e_grep: ${{ steps.risk.outputs.e2e_grep }}
+      ui_touched: ${{ steps.risk.outputs.ui_touched }}
+      openspec_touched: ${{ steps.risk.outputs.openspec_touched }}
+      matrix: ${{ steps.risk.outputs.matrix }}
+      gate_install: ${{ steps.risk.outputs.gate_install }}
+      gate_dependencyIntegrity: ${{ steps.risk.outputs.gate_dependencyIntegrity }}
+      gate_securityAudit: ${{ steps.risk.outputs.gate_securityAudit }}
+      gate_typecheck: ${{ steps.risk.outputs.gate_typecheck }}
+      gate_unitTests: ${{ steps.risk.outputs.gate_unitTests }}
+      gate_openspecValidation: ${{ steps.risk.outputs.gate_openspecValidation }}
+      gate_build: ${{ steps.risk.outputs.gate_build }}
+      gate_bundleValidation: ${{ steps.risk.outputs.gate_bundleValidation }}
+      gate_e2e: ${{ steps.risk.outputs.gate_e2e }}
+      gate_visualQa: ${{ steps.risk.outputs.gate_visualQa }}
+      gate_integrationTests: ${{ steps.risk.outputs.gate_integrationTests }}
+      gate_securityReview: ${{ steps.risk.outputs.gate_securityReview }}
+      gate_independentQa: ${{ steps.risk.outputs.gate_independentQa }}
+      gate_rollbackReadiness: ${{ steps.risk.outputs.gate_rollbackReadiness }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Setup Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22.24.0
+          cache: npm
+      - name: Classify risk
+        id: risk
+        # pull_request runs classify the PR diff adaptively; every other event
+        # (manual dispatch, nightly workflow_call) forces the Full CI Suite.
+        run: >
+          node scripts/ci/classify-risk.mjs
+          --base "${{ github.event.pull_request.base.sha || 'origin/main' }}"
+          --head "${{ github.event.pull_request.head.sha || 'HEAD' }}"
+          --out risk.json
+          --github-output
+          ${{ github.event_name != 'pull_request' && '--all-gates' || '' }}
+      - name: Upload classification artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: risk
+          path: risk.json
+          retention-days: 7
+
+  install:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    needs: [classify]
+    if: needs.classify.outputs.gate_install == 'true'
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Setup Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22.24.0
+          cache: npm
+      - name: Reproducible installation (npm ci)
+        run: npm ci
+
+  dependency-integrity:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    needs: [classify]
+    if: needs.classify.outputs.gate_dependencyIntegrity == 'true'
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Setup Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22.24.0
+          cache: npm
+      # npm ci verifies lockfile<->manifest sync and package integrity hashes.
+      - name: Reproducible installation (npm ci)
+        run: npm ci
+      - name: Verify lockfile identity
+        run: |
+          node --input-type=module -e '
+            import { readFileSync } from "node:fs";
+            const pkg = JSON.parse(readFileSync("package.json", "utf8"));
+            const lock = JSON.parse(readFileSync("package-lock.json", "utf8"));
+            if (lock.name !== pkg.name || lock.version !== pkg.version) {
+              console.error("lockfile identity mismatch with package.json");
+              process.exit(1);
+            }
+            if (lock.lockfileVersion !== 3) {
+              console.error("unexpected lockfileVersion: " + lock.lockfileVersion);
+              process.exit(1);
+            }
+            if (!lock.packages || Object.keys(lock.packages).length < 2) {
+              console.error("lockfile packages table missing");
+              process.exit(1);
+            }
+            console.log("lockfile integrity ok (" + Object.keys(lock.packages).length + " entries)");
+          '
+
+  security-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    needs: [classify]
+    if: needs.classify.outputs.gate_securityAudit == 'true'
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Setup Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22.24.0
+          cache: npm
+      - name: Install (npm ci)
+        run: npm ci
+      - name: Security audit (npm audit)
+        run: npm audit --audit-level=high
+
+  typecheck:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    needs: [classify]
+    if: needs.classify.outputs.gate_typecheck == 'true'
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Setup Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22.24.0
+          cache: npm
+      - name: Install (npm ci)
+        run: npm ci
+      - name: Type check (astro check)
+        run: npm run typecheck
+
+  unit-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    needs: [classify]
+    if: needs.classify.outputs.gate_unitTests == 'true'
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Setup Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22.24.0
+          cache: npm
+      - name: Install (npm ci)
+        run: npm ci
+      - name: Unit tests (node --test)
+        run: npm run test:unit
+
+  openspec-validation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    needs: [classify]
+    if: needs.classify.outputs.gate_openspecValidation == 'true'
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Setup Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22.24.0
+          cache: npm
+      # Pinned ephemeral OpenSpec CLI via npm exec; not added to the lockfile
+      # because its dependency chain currently carries high-severity advisories.
+      - name: OpenSpec strict validation
+        run: npm run openspec:validate
+
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    needs: [classify]
+    if: needs.classify.outputs.gate_build == 'true'
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Setup Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22.24.0
+          cache: npm
+      - name: Install (npm ci)
+        run: npm ci
+      - name: Production build
+        run: npm run build
+        env:
+          PUBLIC_COMMIT_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: build-output
+          path: |
+            dist
+            .cloudflare/output
+          retention-days: 7
+          if-no-files-found: error
+
+  cloudflare-bundle:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    needs: [classify, build]
+    if: needs.classify.outputs.gate_bundleValidation == 'true'
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Setup Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22.24.0
+          cache: npm
+      - name: Install (npm ci)
+        run: npm ci
+      - name: Download build artifacts
+        uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5.0.0
+        with:
+          name: build-output
+      - name: Cloudflare bundle validation (dry run)
+        run: npm run bundle:validate
+
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    needs: [classify, build]
+    if: needs.classify.outputs.gate_e2e == 'true'
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Setup Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22.24.0
+          cache: npm
+      - name: Cache Playwright browsers
+        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+      - name: Install (npm ci)
+        run: npm ci
+      - name: Install Playwright Chromium
+        run: npx playwright install --with-deps chromium
+      - name: Download build artifacts (reuse, no duplicate build)
+        uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5.0.0
+        with:
+          name: build-output
+      - name: Run targeted E2E tests
+        # e2e_grep comes from the classifier and is whitelisted there
+        # (@home | @health | @smoke | empty = full suite).
+        run: |
+          if [ -n "${{ needs.classify.outputs.e2e_grep }}" ]; then
+            npx playwright test --grep "${{ needs.classify.outputs.e2e_grep }}"
+          else
+            npx playwright test
+          fi
+      - name: Upload Playwright report
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: playwright-report-e2e
+          path: |
+            playwright-report
+            test-results
+          retention-days: 7
+          if-no-files-found: ignore
+
+  visual-qa:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    needs: [classify, build]
+    if: needs.classify.outputs.gate_visualQa == 'true'
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Setup Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22.24.0
+          cache: npm
+      - name: Cache Playwright browsers
+        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+      - name: Install (npm ci)
+        run: npm ci
+      - name: Install Playwright Chromium
+        run: npx playwright install --with-deps chromium
+      - name: Download build artifacts (reuse, no duplicate build)
+        uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5.0.0
+        with:
+          name: build-output
+      - name: Visual QA captures
+        run: npx playwright test --grep "@visual"
+      - name: Upload visual evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: visual-qa
+          path: test-results/
+          retention-days: 7
+          if-no-files-found: ignore
+
+  integration-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    needs: [classify, build]
+    if: needs.classify.outputs.gate_integrationTests == 'true'
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Setup Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22.24.0
+          cache: npm
+      - name: Install (npm ci)
+        run: npm ci
+      - name: Download build artifacts (reuse, no duplicate build)
+        uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5.0.0
+        with:
+          name: build-output
+      - name: Integration tests (preview server)
+        run: npm run test:integration
+
+  security-review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    needs: [classify]
+    if: needs.classify.outputs.gate_securityReview == 'true'
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Setup Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22.24.0
+          cache: npm
+      # Dependency-free scripts: no npm ci required.
+      - name: Policy integrity vs base manifest
+        run: node scripts/ci/policy-integrity.mjs --base "${{ github.event.pull_request.base.sha || 'origin/main' }}"
+      - name: Secret and boundary scan of the diff
+        run: >
+          node scripts/ci/security-scan.mjs
+          --base "${{ github.event.pull_request.base.sha || 'origin/main' }}"
+          --head "${{ github.event.pull_request.head.sha || 'HEAD' }}"
+
+  independent-qa:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    needs: [classify]
+    if: needs.classify.outputs.gate_independentQa == 'true'
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Setup Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22.24.0
+          cache: npm
+      - name: Independent QA verification
+        env:
+          PR_BODY: ${{ github.event.pull_request.body }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          GITHUB_EVENT_NAME: ${{ github.event_name }}
+        run: node scripts/ci/independent-qa.mjs
+
+  rollback-readiness:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    needs: [classify]
+    if: needs.classify.outputs.gate_rollbackReadiness == 'true'
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Setup Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22.24.0
+          cache: npm
+      - name: Install (npm ci)
+        run: npm ci
+      - name: Rollback guard unit tests
+        run: node --test "tests/unit/rollback-engine.test.mjs"
+      - name: Rollback readiness report
+        run: node scripts/ci/rollback.mjs --readiness
+
+  quality-gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    needs:
+      - classify
+      - install
+      - dependency-integrity
+      - security-audit
+      - typecheck
+      - unit-tests
+      - openspec-validation
+      - build
+      - cloudflare-bundle
+      - e2e
+      - visual-qa
+      - integration-tests
+      - security-review
+      - independent-qa
+      - rollback-readiness
+    if: always()
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Setup Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22.24.0
+      - name: Aggregate quality gate
+        env:
+          RISK_MATRIX: ${{ needs.classify.outputs.matrix }}
+          NEEDS_JSON: ${{ toJSON(needs) }}
+        run: node scripts/ci/aggregate-quality-gate.mjs

@@ -1,43 +1,35 @@
-# Astro Starter Kit: Minimal
+# Essex Family Search — Collections
 
-```sh
-npm create astro@latest -- --template minimal
+Collections is the Astro application for searching Essex historical wills and maps. It uses Astro 7, the Cloudflare adapter, private R2 for original documents, and the shared platform services where applicable.
+
+## Local development
+
+```bash
+npm ci
+npm run dev
 ```
 
-> 🧑‍🚀 **Seasoned astronaut?** Delete this file. Have fun!
+Useful commands:
 
-## 🚀 Project Structure
-
-Inside of your Astro project, you'll see the following folders and files:
-
-```text
-/
-├── public/
-├── src/
-│   └── pages/
-│       └── index.astro
-└── package.json
+```bash
+npm run typecheck
+npm run test:unit
+npm run test:integration
+npm run build
+npm run bundle:validate
+npm run test:e2e
+npm run openspec:validate
+npm audit --audit-level=high
 ```
 
-Astro looks for `.astro` or `.md` files in the `src/pages/` directory. Each page is exposed as a route based on its file name.
+Run `npx playwright install chromium` once before E2E tests. The production health endpoint is `/api/health` and returns a non-secret service, version, commit, and timestamp identity.
 
-There's nothing special about `src/components/`, but that's where we like to put any Astro/React/Vue/Svelte/Preact components.
+## Delivery architecture
 
-Any static assets, like images, can be placed in the `public/` directory.
+The repository uses deterministic risk classification and adaptive quality gates. Every pull request runs the common CI workflow and the always-on `quality-gate` aggregator. Unknown scope fails closed to Critical. Muse orchestrates one PR per task, bounded self-healing (five rounds), and exact-head gated merge decisions.
 
-## 🧞 Commands
+Production deployment is intended to use one Cloudflare Workers Builds connection from protected `main`; GitHub Actions PR CI never deploys Production. Post-deployment verification uses `/api/health`, and rollback is application-only and guarded against transient failures, newer successful deployments, database incompatibility, and loops.
 
-All commands are run from the root of the project, from a terminal:
+Current limitations are documented honestly: the private repository's current GitHub plan does not expose branch protection/rulesets/native Auto-Merge; a PR-body independent-QA attestation is untrusted and High/Critical PRs are blocked; Cloudflare Worker/domain credentials and Workers Builds activation have not been verified. These are blockers, not silently bypassed controls.
 
-| Command                   | Action                                           |
-| :------------------------ | :----------------------------------------------- |
-| `npm install`             | Installs dependencies                            |
-| `npm run dev`             | Starts local dev server at `localhost:4321`      |
-| `npm run build`           | Build your production site to `./dist/`          |
-| `npm run preview`         | Preview your build locally, before deploying     |
-| `npm run astro ...`       | Run CLI commands like `astro add`, `astro check` |
-| `npm run astro -- --help` | Get help using the Astro CLI                     |
-
-## 👀 Want to learn more?
-
-Feel free to check [our documentation](https://docs.astro.build) or jump into our [Discord server](https://astro.build/chat).
+See [`docs/ci/overview.md`](docs/ci/overview.md) for the architecture, security boundaries, testing matrix, permissions, troubleshooting, and activation steps. New behavior, security, API, architecture, or CI policy changes require an OpenSpec change.
