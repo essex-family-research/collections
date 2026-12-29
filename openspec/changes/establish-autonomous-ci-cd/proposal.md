@@ -42,9 +42,11 @@ security, and must fail closed when the scope of a change is unknown.
 - Harden autonomous merge and recovery: auto-merge **never merges
   delivery-policy PRs** (`.github/**`, `scripts/ci/**`, deploy/config files —
   even all-green, with fail-closed changed-file evidence), requires the
-  `TRUSTED_QA_REVIEWERS` allowlist for QA approvals (one documented interim
-  self-approval exception for the QA bot), and re-fetches all evidence
-  immediately before merging. Rollback `--execute` verifies its target in the
+  `TRUSTED_QA_REVIEWERS` allowlist for QA approvals (`michael-ai-agent[bot]`,
+  `Keepgoing-30`, `michael-ai-qa[bot]`; self-approval is unconditionally
+  blocked — the former interim `- QA-Session: independent` exception was
+  removed once the second QA identity was registered), and re-fetches all
+  evidence immediately before merging. Rollback `--execute` verifies its target in the
   deployments evidence, supports a `rollback-test`-only test mode, and polls
   `/api/health` after execution without ever looping a second rollback.
 - Add a **nightly Full CI** and a weekly maintenance review checklist.
@@ -55,9 +57,13 @@ security, and must fail closed when the scope of a change is unknown.
   (`allow_auto_merge: false`) so automatic merge runs through a default-branch
   `workflow_run` workflow (GitHub does not fire `check_suite` triggers for
   check suites created by GitHub Actions, so `check_suite` could never fire
-  on our own CI); no Cloudflare Production Worker, Workers Builds
-  connection, or `PRODUCTION_URL` exists yet. The system must not claim
-  blocked capabilities as active until they are provisioned.
+  on our own CI); the Cloudflare Production Worker `collections` and the
+  Workers Builds connection now exist (first production deploy verified live
+  2026-12-29), but `PRODUCTION_URL` is still unset (pending Michael — the
+  App gets HTTP 403 `actions:read`) and production `/api/health` currently
+  reports `commit:"main"` instead of the deployed SHA (diagnosed; fix
+  planned — see `docs/ci/cloudflare-deployment.md`). The system must not
+  claim blocked or unverified capabilities as active.
 
 ## Capabilities
 

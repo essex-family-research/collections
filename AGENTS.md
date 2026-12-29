@@ -75,13 +75,21 @@ Collections uses a risk-adaptive, self-healing delivery pipeline. Full details l
   exception, executed by the agent — not by the auto-merge workflow.
 - When the classifier requires independent QA, auto-merge additionally demands
   an authenticated APPROVED review on that exact head SHA by a reviewer in
-  `TRUSTED_QA_REVIEWERS` (`michael-ai-agent[bot]`, `Keepgoing-30`) other than
-  the author; dismissed or changes-requested reviews revoke approval, approvals
-  on older SHAs never count, and approvers outside the allowlist never count
-  even if named in the PR body. Interim exception: author == reviewer ==
-  `michael-ai-agent[bot]` only with `- QA-Session: independent` in the
-  attestation (remove it by registering a second QA GitHub App identity —
-  see `docs/ci/github-settings.md`).
+  `TRUSTED_QA_REVIEWERS` (`michael-ai-agent[bot]`, `Keepgoing-30`,
+  `michael-ai-qa[bot]`) other than the author; dismissed or changes-requested
+  reviews revoke approval, approvals on older SHAs never count, and approvers
+  outside the allowlist never count even if named in the PR body.
+  **Self-approval is blocked unconditionally (author != reviewer, no
+  exception).** The former interim self-approval exception
+  (`- QA-Session: independent`) was removed once the second QA identity
+  `michael-ai-qa[bot]` (Michael-AI-QA GitHub App, app id 6445429, slug
+  `michael-ai-qa`, permissions contents:read/metadata:read/pull_requests:write,
+  installed on `collections` only) joined the allowlist, so bot-authored PRs
+  now get QA from a reviewer that is never their author. `michael-ai-agent[bot]`
+  remains trusted because the author != reviewer rule (plus GitHub's own
+  HTTP 422 "Can not approve your own pull request") means it can never approve
+  its own PRs — it only counts on PRs authored by others
+  (see `docs/ci/github-settings.md`).
 - CI also reruns on submitted/dismissed `pull_request_review` events so
   an approval or dismissal re-evaluates the gate (`edited` was dropped: body
   edits must not re-trigger CI); a review submitted with the

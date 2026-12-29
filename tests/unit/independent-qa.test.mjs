@@ -10,7 +10,6 @@ import {
   findBlockingChangesRequested,
   TRUSTED_QA_REVIEWERS,
   isTrustedQaReviewer,
-  hasIndependentQaSessionLine,
   REQUIRED_DOCS,
 } from "../../scripts/ci/independent-qa.mjs";
 
@@ -20,6 +19,7 @@ const cli = path.join(repoRoot, "scripts", "ci", "independent-qa.mjs");
 const HEAD = "abc1234def567890000000000000000000000000";
 const BOT = "michael-ai-agent[bot]";
 const HUMAN = "Keepgoing-30";
+const QA_BOT = "michael-ai-qa[bot]";
 
 function body({
   reviewer = "qa-agent (independent QA agent)",
@@ -214,12 +214,38 @@ const approval = (overrides = {}) => ({
 });
 
 test("trusted QA reviewer allowlist is exported and matched case-insensitively", () => {
-  assert.deepEqual([...TRUSTED_QA_REVIEWERS], [BOT, HUMAN]);
+  assert.deepEqual([...TRUSTED_QA_REVIEWERS], [BOT, HUMAN, QA_BOT]);
   assert.equal(isTrustedQaReviewer(BOT), true);
   assert.equal(isTrustedQaReviewer("KEEPGOING-30"), true);
+  assert.equal(isTrustedQaReviewer("MICHAEL-AI-QA[BOT]"), true);
+  assert.equal(isTrustedQaReviewer(QA_BOT), true);
   assert.equal(isTrustedQaReviewer("random-public-approver"), false);
   assert.equal(isTrustedQaReviewer(""), false);
   assert.equal(isTrustedQaReviewer(null), false);
+});
+
+test("michael-ai-qa[bot] approval on the exact head SHA passes independent QA", () => {
+  const report = evaluateIndependentQa({
+    body: body({ reviewer: `${QA_BOT} (Michael-AI-QA bot)` }),
+    headSha: HEAD,
+    eventName: "pull_request",
+    reviews: [approval({ user: { login: QA_BOT, type: "Bot" } })],
+    prAuthor: "pr-author",
+  });
+  assert.equal(report.ok, true);
+  assert.equal(report.authenticatedReviewer, QA_BOT);
+});
+
+test("michael-ai-qa[bot] self-approval of its own PR is blocked", () => {
+  const report = evaluateIndependentQa({
+    body: body({ reviewer: `${QA_BOT} (Michael-AI-QA bot)` }),
+    headSha: HEAD,
+    eventName: "pull_request",
+    reviews: [approval({ user: { login: QA_BOT, type: "Bot" } })],
+    prAuthor: QA_BOT,
+  });
+  assert.equal(report.ok, false);
+  assert.match(report.why, /self-approval/);
 });
 
 test("authenticated APPROVED review by a trusted reviewer on exact head satisfies independent QA", () => {
@@ -269,7 +295,7 @@ test("random public approver is blocked even when named in the PR body", () => {
   assert.match(report.why, /TRUSTED_QA_REVIEWERS/);
 });
 
-test("bot self-approval without the QA-Session line is blocked", () => {
+test("bot self-approval is blocked (interim exception removed)", () => {
   const report = evaluateIndependentQa({
     body: body({ reviewer: `${BOT} (QA bot)` }),
     headSha: HEAD,
@@ -281,7 +307,7 @@ test("bot self-approval without the QA-Session line is blocked", () => {
   assert.match(report.why, /self-approval/);
 });
 
-test("bot self-approval with `- QA-Session: independent` passes the interim exception", () => {
+test("a `- QA-Session: independent` line does not unlock self-approval (exception removed)", () => {
   const report = evaluateIndependentQa({
     body: body({ reviewer: `${BOT} (QA bot)`, session: "independent" }),
     headSha: HEAD,
@@ -289,13 +315,12 @@ test("bot self-approval with `- QA-Session: independent` passes the interim exce
     reviews: [approval()],
     prAuthor: BOT,
   });
-  assert.equal(report.ok, true);
-  assert.equal(report.authenticatedReviewer, BOT);
+  assert.equal(report.ok, false);
+  assert.match(report.why, /self-approval/);
 });
 
-test("QA-Session line outside the Independent QA section does not unlock the exception", () => {
+test("QA-Session line outside the Independent QA section grants nothing", () => {
   const poisoned = `${body({ reviewer: `${BOT} (QA bot)` })}\n- QA-Session: independent`;
-  assert.equal(hasIndependentQaSessionLine(poisoned), false);
   const report = evaluateIndependentQa({
     body: poisoned,
     headSha: HEAD,
@@ -306,7 +331,7 @@ test("QA-Session line outside the Independent QA section does not unlock the exc
   assert.equal(report.ok, false);
 });
 
-test("human author cannot use the bot's self-approval exception", () => {
+test("human self-approval is blocked (no exception exists)", () => {
   const report = evaluateIndependentQa({
     body: body({ reviewer: HUMAN, session: "independent" }),
     headSha: HEAD,

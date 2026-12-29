@@ -607,7 +607,36 @@ test("missing changed-file evidence fails closed", () => {
 test("trusted QA reviewer allowlist is exported", () => {
   assert.ok(TRUSTED_QA_REVIEWERS.includes("michael-ai-agent[bot]"));
   assert.ok(TRUSTED_QA_REVIEWERS.includes("Keepgoing-30"));
-  assert.equal(TRUSTED_QA_REVIEWERS.length, 2);
+  assert.ok(TRUSTED_QA_REVIEWERS.includes("michael-ai-qa[bot]"));
+  assert.equal(TRUSTED_QA_REVIEWERS.length, 3);
+});
+
+test("michael-ai-qa[bot] approval on the exact head SHA satisfies QA", () => {
+  const decision = evaluateAutoMerge({
+    repository: REPO,
+    headSha: HEAD,
+    changedFiles: DOCS_FILES,
+    qaRequired: true,
+    pr: pr(), // author Keepgoing-30
+    checkRuns: qaChecks("success"),
+    reviews: [approval({ user: "michael-ai-qa[bot]" })],
+  });
+  assert.equal(decision.ok, true);
+  assert.deepEqual(decision.reasons, []);
+});
+
+test("michael-ai-qa[bot] self-approval of its own PR is blocked", () => {
+  const decision = evaluateAutoMerge({
+    repository: REPO,
+    headSha: HEAD,
+    changedFiles: DOCS_FILES,
+    qaRequired: true,
+    pr: pr({ user: { login: "michael-ai-qa[bot]" } }),
+    checkRuns: qaChecks("success"),
+    reviews: [approval({ user: "michael-ai-qa[bot]" })],
+  });
+  assert.equal(decision.ok, false);
+  assert.ok(guards(decision).includes("qa-approval-missing"));
 });
 
 test("random public approver is blocked even when checks are green", () => {
@@ -651,7 +680,7 @@ test("Keepgoing-30 approving the bot's PR satisfies QA", () => {
   assert.equal(decision.ok, true);
 });
 
-test("bot self-approval without the QA-Session line is blocked", () => {
+test("bot self-approval is blocked (interim exception removed)", () => {
   const decision = evaluateAutoMerge({
     repository: REPO,
     headSha: HEAD,
@@ -665,7 +694,7 @@ test("bot self-approval without the QA-Session line is blocked", () => {
   assert.ok(guards(decision).includes("qa-approval-missing"));
 });
 
-test("bot self-approval with `- QA-Session: independent` satisfies the interim exception", () => {
+test("a `- QA-Session: independent` line does not unlock self-approval (exception removed)", () => {
   const body = [
     "## Summary",
     "",
@@ -686,10 +715,11 @@ test("bot self-approval with `- QA-Session: independent` satisfies the interim e
     checkRuns: qaChecks("success"),
     reviews: [approval({ user: "michael-ai-agent[bot]" })],
   });
-  assert.equal(decision.ok, true);
+  assert.equal(decision.ok, false);
+  assert.ok(guards(decision).includes("qa-approval-missing"));
 });
 
-test("human author cannot use the bot's self-approval exception", () => {
+test("human self-approval is blocked (no exception exists)", () => {
   const body = [
     "## Independent QA",
     "- Reviewer: Keepgoing-30",
