@@ -337,6 +337,13 @@ export function evaluateRollbackTarget(
  *          deploymentsEvidence?: {verified: boolean, newer: boolean, why: string}|null,
  *          rollbackTarget?: {verified: boolean, why: string}|null,
  *          declaredWorker?: string|null}} input
+ * @returns {{ok: boolean, mode: "execute", reasons: Array<{guard: string,
+ *           why: string}>, decision, target, from}}
+ *
+ * Fail-closed identity rule: `declaredWorker` null/absent (no parseable
+ * Worker identity in cloudflare.config.ts) pushes `worker-identity-undeclared`
+ * — without a declared identity the mismatch guard would be vacuous, so
+ * --execute must never proceed.
  */
 export function evaluateExecuteRequest(input = {}) {
   const env = input.env ?? {};
@@ -353,9 +360,17 @@ export function evaluateExecuteRequest(input = {}) {
       });
     }
   }
-  if (
+  // 1b. The declared Worker identity must exist before it can be verified.
+  // A missing/unparseable cloudflare.config.ts (declaredWorker=null) means
+  // there is NOTHING to check CF_WORKER_NAME against — proceeding would make
+  // the identity-matching guard vacuous, so --execute fails closed.
+  if (!input.declaredWorker) {
+    reasons.push({
+      guard: "worker-identity-undeclared",
+      why: "no Worker identity is declared in cloudflare.config.ts (declaredWorker is null) — CF_WORKER_NAME cannot be verified against the declared identity (fail closed)",
+    });
+  } else if (
     env.CF_WORKER_NAME &&
-    input.declaredWorker &&
     env.CF_WORKER_NAME !== input.declaredWorker
   ) {
     // Test-mode guard: a mismatched worker name is only acceptable when this

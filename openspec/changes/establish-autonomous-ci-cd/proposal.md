@@ -53,7 +53,9 @@ security, and must fail closed when the scope of a change is unknown.
   required, the `quality-gate` check, strict up-to-date, squash-only, linear
   history, and no bypass; native GitHub Auto-Merge stays disabled
   (`allow_auto_merge: false`) so automatic merge runs through a default-branch
-  `check_suite` workflow; no Cloudflare Production Worker, Workers Builds
+  `workflow_run` workflow (GitHub does not fire `check_suite` triggers for
+  check suites created by GitHub Actions, so `check_suite` could never fire
+  on our own CI); no Cloudflare Production Worker, Workers Builds
   connection, or `PRODUCTION_URL` exists yet. The system must not claim
   blocked capabilities as active until they are provisioned.
 

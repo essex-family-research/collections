@@ -1,6 +1,6 @@
 # CI pipeline
 
-`.github/workflows/ci.yml` is the single pull-request quality workflow. It has no workflow-level path filters, so every PR creates the `quality-gate` check. It runs on `pull_request` (branches: main), on `pull_request_review` (submitted/edited/dismissed — a QA approval or its dismissal re-runs the gate; review events are guarded at job level to PRs targeting main), plus `workflow_dispatch` and `workflow_call`. Note: workflows started with a workflow's own `GITHUB_TOKEN` cannot trigger further runs (except `workflow_dispatch`/`repository_dispatch`); reviews submitted with a GitHub App token do trigger runs.
+`.github/workflows/ci.yml` is the single pull-request quality workflow. It has no workflow-level path filters, so every PR creates the `quality-gate` check. It runs on `pull_request` (branches: main), on `pull_request_review` (submitted/dismissed — a QA approval or its dismissal re-runs the gate; `edited` was dropped so body edits do not re-trigger CI; review events are guarded at job level to PRs targeting main), plus `workflow_dispatch` and `workflow_call`. Note: workflows started with a workflow's own `GITHUB_TOKEN` cannot trigger further runs (except `workflow_dispatch`/`repository_dispatch`); reviews submitted with a GitHub App token do trigger runs. Completed `CI` runs trigger `auto-merge.yml` via `workflow_run` (not `check_suite` — GitHub suppresses `check_suite` triggers for suites created by GitHub Actions).
 
 ## Flow
 

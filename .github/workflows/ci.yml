@@ -2,8 +2,9 @@
 #
 # Contract (docs/ci/ci-pipeline.md):
 #   - Runs on EVERY pull request to main (no path filters), on submitted/
-#     edited/dismissed pull_request_review events (so a QA approval — or its
-#     dismissal — re-runs the independent QA gate), plus manual dispatch and
+#     dismissed pull_request_review events (so a QA approval — or its
+#     dismissal — re-runs the independent QA gate; `edited` was dropped: body
+#     edits must not re-trigger CI), plus manual dispatch and
 #     reusable-workflow calls (nightly Full CI).
 #   - `classify` recomputes risk + gate matrix from the actual git diff; labels
 #     or matrices supplied by the PR are ignored. pull_request_review events
@@ -26,7 +27,7 @@ on:
   pull_request:
     branches: [main]
   pull_request_review:
-    types: [submitted, edited, dismissed]
+    types: [submitted, dismissed]
   workflow_dispatch:
   workflow_call:
 

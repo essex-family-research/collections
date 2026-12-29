@@ -105,9 +105,21 @@ export function parseUnifiedDiff(diffText) {
     // Path: prefer `+++ b/<path>`, fall back to `--- a/<path>` for deletions,
     // then the `diff --git a/x b/y` header (binary diffs have no ---/+++ lines
     // and must not be dropped — fail-closed classification requires them).
+    //
+    // `---`/`+++` are file headers ONLY before the first `@@` hunk. After the
+    // hunk opens, every line is content carrying a +/- prefix: an added line
+    // whose content is `++ b/docs/notes.md` renders as `+++ b/docs/notes.md`
+    // and a removed line whose content is `-- a/docs/notes.md` renders as
+    // `--- a/docs/notes.md`. Scanning those would let diff content overwrite
+    // the real path (path spoofing: an auth-file edit re-labelled as a docs
+    // edit would drop the classification below High). Headers after the first
+    // `@@` are therefore ignored entirely; the `diff --git` header below is
+    // the always-present fallback.
+    const firstHunk = lines.findIndex((line) => line.startsWith("@@"));
+    const headerLines = firstHunk === -1 ? lines : lines.slice(0, firstHunk);
     let filePath = null;
     let oldPath = null;
-    for (const line of lines) {
+    for (const line of headerLines) {
       if (line.startsWith("+++ ")) {
         const p = line.slice(4).trim();
         if (p !== "/dev/null") filePath = stripQuotes(p.replace(/^b\//, ""));

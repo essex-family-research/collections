@@ -20,20 +20,32 @@ Verified live state of `essex-family-research/collections` (read-only inspection
 
 Because native auto-merge is off and cannot be enabled without the owner,
 automatic merging runs through `.github/workflows/auto-merge.yml`, triggered by
-`check_suite` completion. `check_suite` workflows execute from the default
-branch (never from PR code), and `scripts/ci/auto-merge.mjs` re-verifies every
+`workflow_run` completion of the `CI` workflow — GitHub does **not** fire
+`check_suite` triggers for check suites created by GitHub Actions, so a
+`check_suite` trigger would never fire after our own CI finished. The script
+first validates the triggering payload fail-closed (run conclusion `success`,
+event `pull_request`/`pull_request_review`, path `.github/workflows/ci.yml`,
+a `head_sha`, and `head_repository.id` equal to `repository.id` — fork runs
+are blocked before any API read). `workflow_run` workflows execute from the
+default branch (never from PR code), and `scripts/ci/auto-merge.mjs`
+re-verifies every
 guard fail-closed against the GitHub API before a squash merge of the exact
 head SHA: same-repository head, trusted-author allowlist, non-draft, base
 `main`, `mergeable_state=clean` (and `mergeable` strictly `true` — `null`,
 `false`, or an absent value all block), no delivery-policy file in the
 changed-file evidence, the trusted `quality-gate`
-check-run successful on that exact SHA, and — when the classifier required
+check-run successful on that exact SHA (with workflow-path provenance
+`.github/workflows/ci.yml` when the check-run's `details_url` resolves a
+workflow run), and — when the classifier required
 independent QA — an authenticated APPROVED review on that same SHA by a
 reviewer in `TRUSTED_QA_REVIEWERS` distinct from the author, read across all
 review pages with a fail-closed cap (see the
 allowlist and interim exception below). External/fork PRs are **never**
-auto-merged. No branch protection, ruleset, or bypass list was weakened to
-enable this.
+auto-merged; the squash `commit_title`/`commit_message` are built only from
+the PR number and head SHA (no author-controlled text or trailers), and a
+failed post-merge `production-verify` dispatch alerts and exits nonzero
+without unmerging. No branch protection, ruleset, or bypass list was weakened
+to enable this.
 
 `scripts/ci/merge-pr.mjs` remains a manual/diagnostic gated merge path with its
 own exact-commit guards; the ruleset's required `quality-gate` check is the
@@ -44,7 +56,7 @@ server-enforced control for every merge, automated or manual.
 Critical **delivery-policy** paths — `.github/**` (workflows and
 `.github/ci/policy-manifest.json`), `scripts/ci/**`, `openspec/config.yaml`,
 `cloudflare.config.ts`/`.js`/`.mjs`, `astro.config.mjs`/`astro.config.ts`,
-and `wrangler*.{toml,json,jsonc}` — are
+and `wrangler*.{toml,json,jsonc}` at the repo root **or in any directory** — are
 exported as `DELIVERY_POLICY_PATTERNS` / `isDeliveryPolicyPath()` in
 `scripts/ci/auto-merge.mjs`. A PR that touches any of them is skipped by
 auto-merge **even when every check is green**; such merges go through the
@@ -86,7 +98,7 @@ PR can satisfy QA.
 
 Immediately before the merge call, `scripts/ci/auto-merge.mjs` re-fetches the
 PR, its check-runs, reviews, and changed files, and re-runs the full decision:
-a head SHA that moved since the `check_suite` payload, a `mergeable` value
+a head SHA that moved since the `workflow_run` payload, a `mergeable` value
 other than `true` (`null` = still computing, plus `false`/absent), or any
 newly failing guard skips the merge
 (exit 0). The merge `PUT` itself is guarded with the exact head `sha`.
@@ -98,7 +110,8 @@ correct anchor and is kept as-is in `evaluateAutoMerge`.
 
 ## Review-triggered CI
 
-CI also runs on `pull_request_review` (submitted/edited/dismissed), so a QA
+CI also runs on `pull_request_review` (submitted/dismissed — `edited` was
+dropped so body edits do not re-trigger CI), so a QA
 approval — or its dismissal — re-runs the independent QA gate against the
 current head. Note GitHub's token semantics: runs started with a workflow's
 `GITHUB_TOKEN` cannot trigger further workflow runs (except

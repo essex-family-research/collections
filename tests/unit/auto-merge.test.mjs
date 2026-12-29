@@ -1,19 +1,29 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import {
   TRUSTED_AUTHORS,
   TRUSTED_QA_REVIEWERS,
   DELIVERY_POLICY_PATTERNS,
   isDeliveryPolicyPath,
-  headMovedSinceSuite,
+  headMovedSinceTrigger,
   MAX_CHANGED_FILES,
   isTrustedAuthor,
   pickLatestCheckRun,
   deriveQaRequired,
   evaluateAutoMerge,
+  evaluateWorkflowRunTrigger,
+  workflowRunIdFromDetailsUrl,
+  squashCommitMessage,
+  candidatePrNumbers,
+  CI_WORKFLOW_PATH,
+  TRIGGERING_RUN_EVENTS,
   fetchPullRequestFiles,
   gatherEvidence,
   dispatchProductionVerify,
+  main,
 } from "../../scripts/ci/auto-merge.mjs";
 
 const REPO = "essex-family-research/collections";
@@ -61,8 +71,13 @@ function qaChecks(conclusion = "success") {
   return [check("quality-gate", { id: 10 }), check("independent-qa", { id: 11, conclusion })];
 }
 
-function approval({ commit_id = HEAD, state = "APPROVED", user = REVIEWER } = {}) {
-  return { state, commit_id, user: { login: user } };
+function approval({
+  commit_id = HEAD,
+  state = "APPROVED",
+  user = REVIEWER,
+  ...rest // id, submitted_at, … pass through for ordering-sensitive fixtures
+} = {}) {
+  return { state, commit_id, user: { login: user }, ...rest };
 }
 
 function guards(result) {
@@ -242,6 +257,107 @@ test("changes-requested after approval revokes QA", () => {
   assert.ok(guards(decision).includes("qa-approval-missing"));
 });
 
+// --- Cross-reviewer revocation + defensive ordering (round-4) ----------------
+
+test("CHANGES_REQUESTED from ANY other reviewer blocks auto-merge despite a trusted approval", () => {
+  const decision = evaluateAutoMerge({
+    repository: REPO,
+    headSha: HEAD,
+    changedFiles: DOCS_FILES,
+    qaRequired: true,
+    pr: pr(),
+    checkRuns: qaChecks("success"),
+    reviews: [
+      // Trusted reviewer approved the exact head…
+      approval({ id: 1, submitted_at: "2026-12-28T10:00:00Z" }),
+      // …but ANY other reviewer's latest decisive review requests changes.
+      {
+        id: 2,
+        submitted_at: "2026-12-28T11:00:00Z",
+        state: "CHANGES_REQUESTED",
+        commit_id: HEAD,
+        user: { login: "another-reviewer" },
+      },
+    ],
+  });
+  assert.equal(decision.ok, false);
+  assert.ok(guards(decision).includes("qa-changes-requested"));
+  const reason = decision.reasons.find((r) => r.guard === "qa-changes-requested");
+  assert.match(reason.why, /any reviewer/);
+});
+
+test("CHANGES_REQUESTED by an UNTRUSTED reviewer still blocks (any user)", () => {
+  const decision = evaluateAutoMerge({
+    repository: REPO,
+    headSha: HEAD,
+    changedFiles: DOCS_FILES,
+    qaRequired: true,
+    pr: pr(),
+    checkRuns: qaChecks("success"),
+    reviews: [
+      approval({ id: 1, submitted_at: "2026-12-28T10:00:00Z" }),
+      {
+        id: 2,
+        submitted_at: "2026-12-28T11:00:00Z",
+        state: "CHANGES_REQUESTED",
+        commit_id: HEAD,
+        user: { login: RANDOM_APPROVER },
+      },
+    ],
+  });
+  assert.equal(decision.ok, false);
+  assert.ok(guards(decision).includes("qa-changes-requested"));
+});
+
+test("dismissal of the approval blocks even when listed BEFORE the approval", () => {
+  // Reverse-chronological array: the dismissal (id 2, later submitted_at)
+  // comes first — sorting must still make it the approver's latest review.
+  const decision = evaluateAutoMerge({
+    repository: REPO,
+    headSha: HEAD,
+    changedFiles: DOCS_FILES,
+    qaRequired: true,
+    pr: pr(),
+    checkRuns: qaChecks("success"),
+    reviews: [
+      {
+        id: 2,
+        submitted_at: "2026-12-28T11:00:00Z",
+        state: "DISMISSED",
+        commit_id: HEAD,
+        user: { login: REVIEWER },
+      },
+      approval({ id: 1, submitted_at: "2026-12-28T10:00:00Z" }),
+    ],
+  });
+  assert.equal(decision.ok, false);
+  assert.ok(guards(decision).includes("qa-approval-missing"));
+  assert.match(decision.reasons[0].why, /dismissed/);
+});
+
+test("a chronologically-latest approval wins regardless of array order", () => {
+  const decision = evaluateAutoMerge({
+    repository: REPO,
+    headSha: HEAD,
+    changedFiles: DOCS_FILES,
+    qaRequired: true,
+    pr: pr(),
+    checkRuns: qaChecks("success"),
+    reviews: [
+      // Approval listed first but chronologically newest…
+      approval({ id: 2, submitted_at: "2026-12-28T12:00:00Z" }),
+      // …older changes-requested by the same reviewer listed second.
+      approval({
+        id: 1,
+        submitted_at: "2026-12-28T11:00:00Z",
+        state: "CHANGES_REQUESTED",
+      }),
+    ],
+  });
+  assert.equal(decision.ok, true);
+  assert.deepEqual(decision.reasons, []);
+});
+
 test("self-approval by the author does not satisfy QA", () => {
   const decision = evaluateAutoMerge({
     repository: REPO,
@@ -400,6 +516,13 @@ test("delivery-policy patterns cover every Critical pipeline path", () => {
     "wrangler.json",
     "wrangler.jsonc",
     "wrangler-staging.toml",
+    // wrangler configs match in ANY directory, not just the repo root
+    // (round-4 finding: nested deploy config must still block auto-merge):
+    "config/wrangler.toml",
+    "deploy/nested/wrangler.jsonc",
+    "apps/web/wrangler-staging.toml",
+    "a/b/c/wrangler.json5",
+    "./config/wrangler.toml",
   ]) {
     assert.equal(isDeliveryPolicyPath(p), true, `${p} must be delivery-policy`);
   }
@@ -408,12 +531,27 @@ test("delivery-policy patterns cover every Critical pipeline path", () => {
     "src/pages/index.astro",
     "openspec/changes/example/proposal.md",
     "package.json",
+    "docs/wrangler-notes.md", // wrong extension
+    "src/mywrangler.toml", // basename must START with "wrangler"
     "",
     null,
   ]) {
     assert.equal(isDeliveryPolicyPath(p), false, `${String(p)} must be allowed`);
   }
   assert.ok(DELIVERY_POLICY_PATTERNS.length >= 6);
+});
+
+test("PR touching a NESTED wrangler config is blocked even when all checks are green", () => {
+  const decision = evaluateAutoMerge({
+    repository: REPO,
+    headSha: HEAD,
+    changedFiles: ["docs/notes.md", "config/deploy/wrangler.toml"],
+    pr: pr(),
+    checkRuns: greenChecks(),
+  });
+  assert.equal(decision.ok, false);
+  assert.ok(guards(decision).includes("delivery-policy"));
+  assert.match(decision.reasons[0].why, /wrangler/);
 });
 
 test("PR touching a workflow file is blocked even when all checks are green", () => {
@@ -573,11 +711,11 @@ test("human author cannot use the bot's self-approval exception", () => {
 
 // --- Freshness helpers ------------------------------------------------------
 
-test("headMovedSinceSuite detects a head that moved since the payload", () => {
-  assert.equal(headMovedSinceSuite(HEAD, HEAD.toUpperCase()), false);
-  assert.equal(headMovedSinceSuite(null, HEAD), false);
-  assert.equal(headMovedSinceSuite(HEAD, null), false);
-  assert.equal(headMovedSinceSuite(OTHER_SHA, HEAD), true);
+test("headMovedSinceTrigger detects a head that moved since the payload", () => {
+  assert.equal(headMovedSinceTrigger(HEAD, HEAD.toUpperCase()), false);
+  assert.equal(headMovedSinceTrigger(null, HEAD), false);
+  assert.equal(headMovedSinceTrigger(HEAD, null), false);
+  assert.equal(headMovedSinceTrigger(OTHER_SHA, HEAD), true);
 });
 
 test("mergeable=null (GitHub still computing) blocks", () => {
@@ -734,7 +872,7 @@ test("fetchPullRequestFiles fails closed on non-array payloads and HTTP errors",
 
 const PR_URL = `https://api.github.com/repos/${REPO}/pulls/1`;
 
-test("gatherEvidence fails closed when the head moved since the suite payload", async () => {
+test("gatherEvidence fails closed when the head moved since the workflow_run payload", async () => {
   const fetchImpl = async (url) => {
     if (url === PR_URL) {
       return jsonResponse({
@@ -748,10 +886,10 @@ test("gatherEvidence fails closed when the head moved since the suite payload", 
     repo: REPO,
     token: "token",
     number: 1,
-    suiteHeadSha: OTHER_SHA,
+    triggerHeadSha: OTHER_SHA,
     fetchImpl,
   });
-  assert.equal(evidence.error?.guard, "head-moved-since-suite");
+  assert.equal(evidence.error?.guard, "head-moved-since-trigger");
   assert.match(evidence.error.why, /stale/);
   assert.equal(evidence.headSha, HEAD);
 });
@@ -777,7 +915,7 @@ test("gatherEvidence fails closed when the changed-file fetch fails", async () =
     repo: REPO,
     token: "token",
     number: 1,
-    suiteHeadSha: HEAD,
+    triggerHeadSha: HEAD,
     fetchImpl,
   });
   assert.equal(evidence.error?.guard, "delivery-policy-unverified");
@@ -794,7 +932,7 @@ test("gatherEvidence propagates a hard network failure (caller fails closed)", a
         repo: REPO,
         token: "token",
         number: 1,
-        suiteHeadSha: HEAD,
+        triggerHeadSha: HEAD,
         fetchImpl,
       }),
     /network down/,
@@ -847,7 +985,7 @@ test("gatherEvidence reads ALL review pages when QA is required", async () => {
     repo: REPO,
     token: "token",
     number: 1,
-    suiteHeadSha: HEAD,
+    triggerHeadSha: HEAD,
     fetchImpl,
   });
   assert.equal(evidence.error, undefined);
@@ -885,7 +1023,7 @@ test("gatherEvidence skips the reviews fetch when QA was not required", async ()
     repo: REPO,
     token: "token",
     number: 1,
-    suiteHeadSha: HEAD,
+    triggerHeadSha: HEAD,
     fetchImpl,
   });
   assert.equal(evidence.error, undefined);
@@ -917,4 +1055,422 @@ test("dispatchProductionVerify POSTs {ref: main, inputs: {commit}}", async () =>
     ref: "main",
     inputs: { commit: HEAD },
   });
+});
+
+// --- workflow_run trigger validation (round-5 security redesign) -------------
+
+const RUN_REPO_ID = 424242;
+
+/** A well-formed workflow_run event payload; override workflow_run fields. */
+function runPayload(runOverrides = {}, topOverrides = {}) {
+  return {
+    repository: { id: RUN_REPO_ID, full_name: REPO },
+    workflow_run: {
+      conclusion: "success",
+      event: "pull_request",
+      path: CI_WORKFLOW_PATH,
+      head_sha: HEAD,
+      head_repository: { id: RUN_REPO_ID, full_name: REPO },
+      pull_requests: [{ number: 1 }],
+      ...runOverrides,
+    },
+    ...topOverrides,
+  };
+}
+
+test("valid workflow_run payload passes trigger validation", () => {
+  const result = evaluateWorkflowRunTrigger(runPayload());
+  assert.equal(result.ok, true);
+  assert.deepEqual(result.reasons, []);
+  assert.equal(result.headSha, HEAD);
+  assert.ok(TRIGGERING_RUN_EVENTS.includes("pull_request"));
+  assert.ok(TRIGGERING_RUN_EVENTS.includes("pull_request_review"));
+  assert.equal(CI_WORKFLOW_PATH, ".github/workflows/ci.yml");
+});
+
+test("workflow_run from a FORK head repository is blocked", () => {
+  const result = evaluateWorkflowRunTrigger(
+    runPayload({
+      head_repository: { id: 999999, full_name: "attacker/collections" },
+    }),
+  );
+  assert.equal(result.ok, false);
+  assert.ok(result.reasons.some((r) => r.guard === "workflow-run-fork"));
+});
+
+test("workflow_run with a missing head_repository or repository id fails closed", () => {
+  const noHead = evaluateWorkflowRunTrigger(runPayload({ head_repository: null }));
+  assert.equal(noHead.ok, false);
+  assert.ok(noHead.reasons.some((r) => r.guard === "workflow-run-repo-ids"));
+
+  const noRepo = evaluateWorkflowRunTrigger(runPayload({}, { repository: {} }));
+  assert.equal(noRepo.ok, false);
+  assert.ok(noRepo.reasons.some((r) => r.guard === "workflow-run-repo-ids"));
+});
+
+test("wrong event, wrong path, or non-success conclusion blocks trigger validation", () => {
+  for (const [overrides, guard] of [
+    [{ event: "workflow_dispatch" }, "workflow-run-event"],
+    [{ event: "push" }, "workflow-run-event"],
+    [{ event: undefined }, "workflow-run-event"],
+    [{ path: ".github/workflows/nightly.yml" }, "workflow-run-path"],
+    [{ path: undefined }, "workflow-run-path"],
+    [{ conclusion: "failure" }, "workflow-run-conclusion"],
+    [{ conclusion: null }, "workflow-run-conclusion"],
+    [{ conclusion: "skipped" }, "workflow-run-conclusion"],
+  ]) {
+    const result = evaluateWorkflowRunTrigger(runPayload(overrides));
+    assert.equal(result.ok, false, `must block: ${JSON.stringify(overrides)}`);
+    assert.ok(
+      result.reasons.some((r) => r.guard === guard),
+      `guard ${guard} expected for ${JSON.stringify(overrides)}`,
+    );
+  }
+});
+
+test("missing or malformed workflow_run payload fails closed", () => {
+  for (const payload of [null, {}, { workflow_run: null }, { workflow_run: "nope" }]) {
+    const result = evaluateWorkflowRunTrigger(payload);
+    assert.equal(result.ok, false, JSON.stringify(payload));
+    assert.ok(result.reasons.some((r) => r.guard === "workflow-run-missing"));
+  }
+  const noSha = evaluateWorkflowRunTrigger(runPayload({ head_sha: "" }));
+  assert.equal(noSha.ok, false);
+  assert.ok(noSha.reasons.some((r) => r.guard === "workflow-run-head-sha"));
+  assert.equal(noSha.headSha, null);
+});
+
+test("candidatePrNumbers reads workflow_run.pull_requests (which may be EMPTY)", () => {
+  assert.deepEqual(
+    candidatePrNumbers(runPayload({ pull_requests: [{ number: 7 }] }), null),
+    [7],
+  );
+  assert.deepEqual(
+    candidatePrNumbers(runPayload({ pull_requests: [] }), null),
+    [],
+    "empty list → caller falls back to open-PR head-sha matching",
+  );
+  assert.deepEqual(candidatePrNumbers(runPayload(), 3), [3], "--pr override wins");
+  assert.deepEqual(candidatePrNumbers(null, null), []);
+});
+
+// --- squash message (no author-controlled text) -------------------------------
+
+test("squashCommitMessage is derived ONLY from PR number and head SHA", () => {
+  const { commit_title, commit_message } = squashCommitMessage({
+    prNumber: 42,
+    headSha: HEAD,
+  });
+  assert.equal(commit_title, `PR #42 squash ${HEAD.slice(0, 7)}`);
+  assert.ok(commit_message.includes("PR #42"));
+  assert.ok(commit_message.includes(HEAD));
+  // The function accepts no PR title/body/commit input at all, so hostile
+  // author text cannot appear by construction:
+  for (const hostile of [
+    "Co-Authored-By: Evil <evil@example.com>",
+    "Signed-off-by: attacker",
+    "git push --force origin main",
+    "BREAKING CHANGE",
+  ]) {
+    assert.ok(!commit_title.includes(hostile), `title must not carry: ${hostile}`);
+    assert.ok(!commit_message.includes(hostile), `message must not carry: ${hostile}`);
+  }
+  // Deterministic: same inputs → same output (no timestamps, no randomness).
+  assert.deepEqual(
+    squashCommitMessage({ prNumber: 42, headSha: HEAD }),
+    { commit_title, commit_message },
+  );
+});
+
+// --- quality-gate workflow provenance ----------------------------------------
+
+test("workflowRunIdFromDetailsUrl parses actions/runs ids and rejects other shapes", () => {
+  assert.equal(
+    workflowRunIdFromDetailsUrl("https://github.com/org/repo/actions/runs/12345"),
+    12345,
+  );
+  assert.equal(
+    workflowRunIdFromDetailsUrl("https://github.com/org/repo/actions/runs/12345/job/678"),
+    12345,
+  );
+  // Legacy /runs/{id} URLs carry a CHECK-RUN id, not a workflow-run id —
+  // never guessed at (fall back to the app-allowlist minimum instead):
+  assert.equal(workflowRunIdFromDetailsUrl("https://github.com/org/repo/runs/99"), null);
+  assert.equal(workflowRunIdFromDetailsUrl("https://example.com/whatever"), null);
+  assert.equal(workflowRunIdFromDetailsUrl(""), null);
+  assert.equal(workflowRunIdFromDetailsUrl(undefined), null);
+});
+
+test("quality-gate provenance from a NON-CI workflow path blocks auto-merge", () => {
+  const decision = evaluateAutoMerge({
+    repository: REPO,
+    headSha: HEAD,
+    changedFiles: DOCS_FILES,
+    pr: pr(),
+    checkRuns: greenChecks(),
+    gateWorkflowPath: ".github/workflows/nightly.yml",
+  });
+  assert.equal(decision.ok, false);
+  assert.ok(guards(decision).includes("quality-gate-wrong-workflow"));
+  const reason = decision.reasons.find((r) => r.guard === "quality-gate-wrong-workflow");
+  assert.match(reason.why, /ci\.yml/);
+});
+
+test("quality-gate provenance from ci.yml passes; unavailable provenance keeps the minimum", () => {
+  for (const gateWorkflowPath of [CI_WORKFLOW_PATH, null, undefined]) {
+    const decision = evaluateAutoMerge({
+      repository: REPO,
+      headSha: HEAD,
+      changedFiles: DOCS_FILES,
+      pr: pr(),
+      checkRuns: greenChecks(),
+      ...(gateWorkflowPath === undefined ? {} : { gateWorkflowPath }),
+    });
+    assert.equal(decision.ok, true, `path=${String(gateWorkflowPath)} must pass`);
+  }
+});
+
+// --- gatherEvidence provenance + main() end-to-end ---------------------------
+
+test("gatherEvidence resolves the quality-gate workflow path from details_url", async () => {
+  const fetchImpl = async (url) => {
+    if (url === PR_URL) return jsonResponse(pr());
+    if (url.includes("/check-runs")) {
+      return jsonResponse({
+        total_count: 1,
+        check_runs: [
+          {
+            ...check("quality-gate", { id: 10 }),
+            details_url: `https://github.com/${REPO}/actions/runs/777`,
+          },
+        ],
+      });
+    }
+    if (url.includes("/actions/runs/777")) {
+      return jsonResponse({ id: 777, path: CI_WORKFLOW_PATH, conclusion: "success" });
+    }
+    if (url.includes("/pulls/1/files")) return jsonResponse([{ filename: "docs/x.md" }]);
+    throw new Error(`unexpected fetch: ${url}`);
+  };
+  const evidence = await gatherEvidence({
+    repo: REPO,
+    token: "token",
+    number: 1,
+    triggerHeadSha: HEAD,
+    fetchImpl,
+  });
+  assert.equal(evidence.error, undefined);
+  assert.equal(evidence.gateWorkflowPath, CI_WORKFLOW_PATH);
+  const decision = evaluateAutoMerge({
+    repository: REPO,
+    headSha: evidence.headSha,
+    changedFiles: evidence.changedFiles,
+    pr: evidence.pr,
+    checkRuns: evidence.checkRuns,
+    gateWorkflowPath: evidence.gateWorkflowPath,
+  });
+  assert.equal(decision.ok, true);
+});
+
+test("gatherEvidence fails closed when the workflow run behind the gate cannot be read", async () => {
+  const fetchImpl = async (url) => {
+    if (url === PR_URL) return jsonResponse(pr());
+    if (url.includes("/check-runs")) {
+      return jsonResponse({
+        total_count: 1,
+        check_runs: [
+          {
+            ...check("quality-gate", { id: 10 }),
+            details_url: `https://github.com/${REPO}/actions/runs/777`,
+          },
+        ],
+      });
+    }
+    if (url.includes("/actions/runs/777")) return jsonResponse({ message: "boom" }, 500);
+    throw new Error(`unexpected fetch: ${url}`);
+  };
+  const evidence = await gatherEvidence({
+    repo: REPO,
+    token: "token",
+    number: 1,
+    triggerHeadSha: HEAD,
+    fetchImpl,
+  });
+  assert.equal(evidence.error?.guard, "quality-gate-workflow-unverified");
+  assert.match(evidence.error.why, /fail closed/);
+});
+
+test("gatherEvidence leaves provenance null when details_url has no run id (minimum applies)", async () => {
+  const fetchImpl = async (url) => {
+    if (url === PR_URL) return jsonResponse(pr());
+    if (url.includes("/check-runs")) {
+      return jsonResponse({ total_count: 1, check_runs: [check("quality-gate", { id: 10 })] });
+    }
+    if (url.includes("/pulls/1/files")) return jsonResponse([{ filename: "docs/x.md" }]);
+    throw new Error(`unexpected fetch: ${url}`);
+  };
+  const evidence = await gatherEvidence({
+    repo: REPO,
+    token: "token",
+    number: 1,
+    triggerHeadSha: HEAD,
+    fetchImpl,
+  });
+  assert.equal(evidence.error, undefined);
+  assert.equal(evidence.gateWorkflowPath, null);
+});
+
+function writeEventFile(payload) {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "auto-merge-event-"));
+  const file = path.join(dir, "event.json");
+  writeFileSync(file, JSON.stringify(payload), "utf8");
+  return file;
+}
+
+/** Full happy-path fetch router for main() with injected behavior switches. */
+function mainFetch(calls, { dispatchStatus = 201 } = {}) {
+  return async (url, options = {}) => {
+    const method = options.method ?? "GET";
+    calls.push({ url, method, body: options.body });
+    if (url.includes("/pulls?state=open")) return jsonResponse([pr()]);
+    if (url === PR_URL) return jsonResponse(pr());
+    if (url.includes("/check-runs")) {
+      return jsonResponse({
+        total_count: 1,
+        check_runs: [
+          {
+            ...check("quality-gate", { id: 10 }),
+            details_url: `https://github.com/${REPO}/actions/runs/777`,
+          },
+        ],
+      });
+    }
+    if (url.includes("/actions/runs/777")) {
+      return jsonResponse({ id: 777, path: CI_WORKFLOW_PATH, conclusion: "success" });
+    }
+    if (url.includes("/pulls/1/files")) return jsonResponse([{ filename: "docs/x.md" }]);
+    if (method === "PUT" && url.includes("/pulls/1/merge")) {
+      return jsonResponse({ merged: true, sha: HEAD });
+    }
+    if (method === "POST" && url.includes("/production-verify.yml/dispatches")) {
+      if (dispatchStatus >= 400) return jsonResponse({ message: "dispatch rejected" }, dispatchStatus);
+      return jsonResponse({}, 201);
+    }
+    throw new Error(`unexpected fetch: ${url}`);
+  };
+}
+
+function mainEnv(payload) {
+  const env = { GITHUB_REPOSITORY: REPO, GITHUB_TOKEN: "token" };
+  if (payload !== undefined) env.GITHUB_EVENT_PATH = writeEventFile(payload);
+  return env;
+}
+
+test("main() resolves the PR by head SHA when workflow_run.pull_requests is EMPTY, merges with the explicit squash message, dispatches verify", async () => {
+  const calls = [];
+  const exitCode = await main({
+    env: mainEnv(runPayload({ pull_requests: [] })),
+    argv: [],
+    fetchFn: mainFetch(calls),
+  });
+  assert.equal(exitCode, 0);
+  assert.ok(
+    calls.some((c) => c.url.includes("/pulls?state=open")),
+    "PR must be resolved by head-SHA matching when pull_requests is empty",
+  );
+  const merge = calls.find((c) => c.method === "PUT" && c.url.includes("/merge"));
+  assert.ok(merge, "merge must be called");
+  const body = JSON.parse(merge.body);
+  assert.equal(body.sha, HEAD, "merge guarded with the exact head SHA");
+  assert.equal(body.merge_method, "squash");
+  assert.equal(body.commit_title, `PR #1 squash ${HEAD.slice(0, 7)}`);
+  assert.ok(body.commit_message.includes(HEAD));
+  for (const hostile of ["Co-Authored-By", "Signed-off-by"]) {
+    assert.ok(!body.commit_title.includes(hostile));
+    assert.ok(!body.commit_message.includes(hostile));
+  }
+  assert.ok(
+    calls.some((c) => c.method === "POST" && c.url.includes("production-verify.yml/dispatches")),
+    "production-verify must be dispatched with the merge SHA",
+  );
+});
+
+test("main() exits NONZERO and alerts when the production-verify dispatch fails — the merge stands", async () => {
+  const calls = [];
+  const exitCode = await main({
+    env: mainEnv(runPayload()),
+    argv: [],
+    fetchFn: mainFetch(calls, { dispatchStatus: 500 }),
+  });
+  assert.equal(exitCode, 1, "dispatch failure must exit nonzero (not a silent warning)");
+  const merge = calls.find((c) => c.method === "PUT" && c.url.includes("/merge"));
+  assert.ok(merge, "the merge itself stands (never un-merged)");
+  assert.ok(
+    calls.some((c) => c.method === "POST" && c.url.includes("dispatches")),
+    "the dispatch was attempted and failed",
+  );
+});
+
+test("main() rejects a FORK workflow_run before making any API call", async () => {
+  const calls = [];
+  const exitCode = await main({
+    env: mainEnv(
+      runPayload({ head_repository: { id: 999999, full_name: "attacker/collections" } }),
+    ),
+    argv: [],
+    fetchFn: async (url) => {
+      calls.push(url);
+      throw new Error(`no API call expected: ${url}`);
+    },
+  });
+  assert.equal(exitCode, 0, "fork run is a fail-closed skip");
+  assert.equal(calls.length, 0, "rejected before any evidence is read");
+});
+
+test("main() rejects non-CI paths, wrong events, and unsuccessful runs before any API call", async () => {
+  for (const overrides of [
+    { path: ".github/workflows/nightly.yml" },
+    { event: "workflow_dispatch" },
+    { conclusion: "failure" },
+  ]) {
+    const calls = [];
+    const exitCode = await main({
+      env: mainEnv(runPayload(overrides)),
+      argv: [],
+      fetchFn: async (url) => {
+        calls.push(url);
+        throw new Error(`no API call expected: ${url}`);
+      },
+    });
+    assert.equal(exitCode, 0, JSON.stringify(overrides));
+    assert.equal(calls.length, 0, `no API calls for ${JSON.stringify(overrides)}`);
+  }
+});
+
+test("main() with a missing payload (and no --pr) skips fail-closed", async () => {
+  const calls = [];
+  const exitCode = await main({
+    env: { GITHUB_REPOSITORY: REPO, GITHUB_TOKEN: "token" }, // no GITHUB_EVENT_PATH
+    argv: [],
+    fetchFn: async (url) => {
+      calls.push(url);
+      throw new Error(`no API call expected: ${url}`);
+    },
+  });
+  assert.equal(exitCode, 0);
+  assert.equal(calls.length, 0);
+});
+
+test("operator --pr override bypasses payload validation but keeps every merge guard", async () => {
+  const calls = [];
+  const exitCode = await main({
+    env: { GITHUB_REPOSITORY: REPO, GITHUB_TOKEN: "token" }, // no event payload
+    argv: ["--pr", "1"],
+    fetchFn: mainFetch(calls),
+  });
+  assert.equal(exitCode, 0);
+  const merge = calls.find((c) => c.method === "PUT" && c.url.includes("/merge"));
+  assert.ok(merge, "operator override still merges only after full guard verification");
+  const body = JSON.parse(merge.body);
+  assert.equal(body.sha, HEAD);
 });

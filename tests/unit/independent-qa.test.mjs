@@ -6,6 +6,8 @@ import { fileURLToPath } from "node:url";
 import {
   evaluateIndependentQa,
   fetchReviewEvidence,
+  latestDecisiveReviews,
+  findBlockingChangesRequested,
   TRUSTED_QA_REVIEWERS,
   isTrustedQaReviewer,
   hasIndependentQaSessionLine,
@@ -347,6 +349,120 @@ test("later CHANGES_REQUESTED revokes an earlier approval", () => {
     prAuthor: "pr-author",
   });
   assert.equal(report.ok, false);
+});
+
+// --- Cross-reviewer revocation + defensive ordering (round-4) -----------------
+
+test("CHANGES_REQUESTED from ANY other reviewer blocks even while a trusted approval stands", () => {
+  const report = evaluateIndependentQa({
+    body: body({ reviewer: `${BOT} (QA bot)` }),
+    headSha: HEAD,
+    eventName: "pull_request",
+    reviews: [
+      // The trusted QA bot approved the exact head…
+      approval({
+        id: 1,
+        submitted_at: "2026-12-28T10:00:00Z",
+      }),
+      // …but an unrelated reviewer's latest decisive review requests changes.
+      {
+        id: 2,
+        submitted_at: "2026-12-28T11:00:00Z",
+        state: "CHANGES_REQUESTED",
+        commit_id: HEAD,
+        user: { login: "another-reviewer", type: "User" },
+      },
+    ],
+    prAuthor: "pr-author",
+  });
+  assert.equal(report.ok, false);
+  assert.match(report.why, /CHANGES_REQUESTED/);
+  assert.match(report.why, /any reviewer/);
+});
+
+test("CHANGES_REQUESTED by an UNTRUSTED reviewer still blocks (any user)", () => {
+  assert.equal(
+    findBlockingChangesRequested([
+      approval(),
+      {
+        id: 2,
+        submitted_at: "2026-12-28T11:00:00Z",
+        state: "CHANGES_REQUESTED",
+        commit_id: HEAD,
+        user: { login: "random-public-approver", type: "User" },
+      },
+    ])?.user?.login,
+    "random-public-approver",
+  );
+});
+
+test("dismissal of the approval blocks even when listed BEFORE the approval", () => {
+  // Array order is reverse-chronological: the dismissal (id 2, later
+  // submitted_at) comes first. Sorting must still make it the reviewer's
+  // latest decisive review, revoking the approval.
+  const report = evaluateIndependentQa({
+    body: body({ reviewer: `${BOT} (QA bot)` }),
+    headSha: HEAD,
+    eventName: "pull_request",
+    reviews: [
+      {
+        id: 2,
+        submitted_at: "2026-12-28T11:00:00Z",
+        state: "DISMISSED",
+        commit_id: HEAD,
+        user: { login: BOT },
+      },
+      approval({ id: 1, submitted_at: "2026-12-28T10:00:00Z" }),
+    ],
+    prAuthor: "pr-author",
+  });
+  assert.equal(report.ok, false);
+  assert.match(report.why, /no authenticated APPROVED/);
+});
+
+test("a chronologically-latest approval wins regardless of array order", () => {
+  // Same reviewer: CHANGES_REQUESTED FIRST (older), approval SECOND (newer)
+  // — but the array lists the approval before the older changes-requested.
+  // Defensive sorting must pick the approval as the latest decisive review.
+  const report = evaluateIndependentQa({
+    body: body({ reviewer: `${BOT} (QA bot)` }),
+    headSha: HEAD,
+    eventName: "pull_request",
+    reviews: [
+      approval({ id: 2, submitted_at: "2026-12-28T12:00:00Z" }),
+      approval({
+        id: 1,
+        submitted_at: "2026-12-28T11:00:00Z",
+        state: "CHANGES_REQUESTED",
+      }),
+    ],
+    prAuthor: "pr-author",
+  });
+  assert.equal(report.ok, true);
+  assert.equal(report.authenticatedReviewer, BOT);
+});
+
+test("latestDecisiveReviews sorts by submitted_at then id, one entry per reviewer", () => {
+  const ordered = latestDecisiveReviews([
+    approval({ id: 5, submitted_at: "2026-12-28T12:00:00Z" }),
+    approval({
+      id: 4,
+      submitted_at: "2026-12-28T11:00:00Z",
+      state: "CHANGES_REQUESTED",
+      user: { login: BOT },
+    }),
+    approval({ id: 9, submitted_at: "2026-12-28T13:00:00Z", user: { login: HUMAN } }),
+  ]);
+  assert.equal(ordered.length, 2, "one latest decisive review per reviewer");
+  const bot = ordered.find((r) => r.user.login.toLowerCase() === BOT.toLowerCase());
+  assert.equal(bot.id, 5, "the newer approval must win for the bot");
+  // COMMENTED reviews are not decisive and are ignored:
+  assert.equal(
+    latestDecisiveReviews([
+      { id: 1, state: "COMMENTED", user: { login: "x" } },
+    ]).length,
+    0,
+  );
 });
 
 // --- Review evidence pagination (fail-closed) --------------------------------

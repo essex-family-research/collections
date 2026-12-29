@@ -48,17 +48,26 @@ Collections uses a risk-adaptive, self-healing delivery pipeline. Full details l
 - Do not ask the owner to manually review, merge, or deploy ordinary changes that pass all
   required quality gates.
 - Auto-merge automation (`.github/workflows/auto-merge.yml` +
-  `scripts/ci/auto-merge.mjs`) is fail-closed: external/fork PRs are NEVER
+  `scripts/ci/auto-merge.mjs`, triggered by `workflow_run` on a completed `CI`
+  run — GitHub does not fire `check_suite` triggers for suites created by
+  GitHub Actions, so `check_suite` could never fire on our own CI) is
+  fail-closed: the script first validates the triggering payload (run
+  conclusion `success`, event `pull_request`/`pull_request_review`, path
+  `.github/workflows/ci.yml`, `head_sha` present, `head_repository.id` equal
+  to `repository.id` — fork runs blocked), then external/fork PRs are NEVER
   auto-merged; only PRs from `TRUSTED_AUTHORS` targeting `main`, non-draft,
   with `mergeable_state=clean` and `mergeable` strictly `true` (null, false,
   or absent block) and the trusted
   `quality-gate` check-run successful on the exact head SHA may merge. PR,
   check-runs, reviews, and changed files are re-fetched immediately before
-  the merge call; any drift (moved head, `mergeable` not `true`) skips.
+  the merge call; any drift (moved head, `mergeable` not `true`) skips. The
+  squash `commit_title`/`commit_message` are built only from the PR number
+  and head SHA (no author-controlled text or trailers); a failed post-merge
+  `production-verify` dispatch alerts and exits nonzero without unmerging.
 - **Critical delivery-policy PRs are NEVER auto-merged**, even when all
   checks are green: any change touching `.github/**`, `scripts/ci/**`,
   `openspec/config.yaml`, `cloudflare.config.ts/js/mjs`, `astro.config.mjs/ts`,
-  or `wrangler*.{toml,json,jsonc}` — including *renames* of those files, since
+  or `wrangler*.{toml,json,jsonc}` in any directory — including *renames* of those files, since
   the changed-file evidence carries each file's `previous_filename`
   (fail-closed if the changed-file list is unverifiable or exceeds 300 files)
   must go through the owner-authorized manual merge with Critical review and
@@ -73,8 +82,9 @@ Collections uses a risk-adaptive, self-healing delivery pipeline. Full details l
   `michael-ai-agent[bot]` only with `- QA-Session: independent` in the
   attestation (remove it by registering a second QA GitHub App identity —
   see `docs/ci/github-settings.md`).
-- CI also reruns on submitted/edited/dismissed `pull_request_review` events so
-  an approval or dismissal re-evaluates the gate; a review submitted with the
+- CI also reruns on submitted/dismissed `pull_request_review` events so
+  an approval or dismissal re-evaluates the gate (`edited` was dropped: body
+  edits must not re-trigger CI); a review submitted with the
   GitHub App token triggers workflows, while one submitted with a workflow's
   `GITHUB_TOKEN` does not (except `workflow_dispatch`/`repository_dispatch`).
 - If CI fails, repair the root cause on the same Pull Request branch. Do not close and

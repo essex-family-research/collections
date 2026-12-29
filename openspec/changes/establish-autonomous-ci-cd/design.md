@@ -159,8 +159,10 @@ required, required check `quality-gate` from GitHub Actions, strict
 up-to-date, squash-only, linear history, no bypass list), so server-side
 enforcement of the required check exists. Native GitHub Auto-Merge remains
 disabled (`allow_auto_merge: false`) and can only be enabled by the owner;
-automatic merge therefore runs through the default-branch `check_suite`
-workflow (Decision 9) instead of the platform toggle. Client-side checks of
+automatic merge therefore runs through the default-branch `workflow_run`
+workflow (Decision 9) instead of the platform toggle. (`check_suite` cannot
+be the trigger: GitHub does not fire `check_suite` events for check suites
+created by GitHub Actions, so it would never fire after our own CI.) Client-side checks of
 the exact merge candidate remain useful diagnostics, not a replacement for
 server enforcement; Critical changes additionally require authenticated
 independent QA.
@@ -241,12 +243,21 @@ independent QA.
   runs the Full CI Suite (security audit, dependency integrity, typecheck, all
   unit tests, OpenSpec strict validation, build, bundle validation, integration,
   E2E). It uses the same scripts/workflow definitions to avoid drift.
-### 9. Check-suite auto-merge and review-triggered CI (native auto-merge off)
+### 9. Workflow-run auto-merge and review-triggered CI (native auto-merge off)
 
 - `allow_auto_merge` is false, so the platform toggle is unavailable without
   an owner change. Automatic merge instead runs in
   `.github/workflows/auto-merge.yml`, triggered only by
-  `check_suite`/`completed`: GitHub executes that workflow from the default
+  `workflow_run`/`completed` for the `CI` workflow — NOT `check_suite`:
+  GitHub does not fire `check_suite` triggers for check suites created by
+  GitHub Actions, so a `check_suite` trigger would never fire after our own
+  CI finished. The script first validates the payload fail-closed (run
+  conclusion `success`, event `pull_request`/`pull_request_review`, path
+  `.github/workflows/ci.yml`, non-empty `head_sha`, and
+  `head_repository.id` == `repository.id` — fork runs are blocked before any
+  API read), and resolves candidate PRs from `workflow_run.pull_requests`
+  with an open-PR head-SHA lookup fallback (the list is frequently empty).
+  GitHub executes that workflow from the default
   branch, it checks out the default branch with `persist-credentials: false`,
   and it never executes pull-request code.
 - `scripts/ci/auto-merge.mjs` exposes a pure `evaluateAutoMerge(input)` plus a
@@ -276,15 +287,25 @@ independent QA.
   including `quality-gate`), confirming the exact-head-SHA lookup is the
   correct anchor. Freshness: the CLI re-fetches the PR, check-runs, reviews,
   and files immediately before the merge call and re-runs the whole decision;
-  a head moved since the `check_suite` payload, a `mergeable` value other than
+  a head moved since the `workflow_run` payload, a `mergeable` value other than
   `true`, or any drift
   skips (exit 0). Merge is squash-only via `PUT /pulls/{n}/merge` guarded with
-  the exact `sha`, then the `production-verify` workflow is dispatched
-  (dispatch failure is a warning, never a merge failure). Exit 0 = merged or
-  correctly skipped; exit 1 = API/usage error. Delivery-policy PRs (including
+  the exact `sha`, with an explicit `commit_title`/`commit_message` built ONLY
+  from the PR number and head SHA (no author-controlled text or trailers reach
+  the merge commit), then the `production-verify` workflow is dispatched with
+  the merge SHA (a dispatch failure is an ALERT in the output and a nonzero
+  exit code — the merge itself stands and is never silently downgraded to a
+  warning). The gate check-run additionally carries workflow-path provenance
+  when its `details_url` resolves a workflow run: the path must be
+  `.github/workflows/ci.yml`, and an unreadable run fails closed; without a
+  resolvable run id the enforced minimum is the app allowlist + exact success
+  + latest-id. Exit 0 = merged or
+  correctly skipped; exit 1 = API/usage error or a post-merge dispatch
+  failure. Delivery-policy PRs (including
   this bootstrap change) are never auto-merged: PR #1's merge is the
   owner-authorized exception executed by the agent via `merge-pr.mjs`.
-- CI gains a `pull_request_review` trigger (submitted/edited/dismissed) so
+- CI gains a `pull_request_review` trigger (submitted/dismissed — `edited` was
+  dropped so body edits do not re-trigger CI) so
   approvals and dismissals re-run the independent QA gate; those events are
   guarded to PRs targeting `main` at job level and classify adaptively (never
   `--all-gates`). The `independent-qa` job gains `pull-requests: read` and a
@@ -297,7 +318,7 @@ independent QA.
 ## Risks / Trade-offs
 
 - **Native Auto-Merge disabled (`allow_auto_merge: false`)** → Automatic merge
-  depends on the default-branch `check_suite` workflow instead of the platform
+  depends on the default-branch `workflow_run` workflow instead of the platform
   toggle; mitigate with the fail-closed `auto-merge.mjs` guards, unit tests,
   and the server-enforced `quality-gate` ruleset check. Enabling the native
   toggle is an owner decision, not requested.
@@ -325,7 +346,7 @@ independent QA.
   it (pull_request events run the PR's own workflow); mitigate with Critical
   classification, policy manifest, independent QA, and merge refusal for
   Critical changes without evidence. The auto-merge decision itself is
-  anchored on the default-branch `check_suite` workflow, which GitHub never
+  anchored on the default-branch `workflow_run` workflow, which GitHub never
   runs from PR code, and auto-merge additionally refuses any PR touching a
   delivery-policy path (`DELIVERY_POLICY_PATTERNS`), even all-green.
 - **Single QA identity (interim self-approval exception)** → Until a second

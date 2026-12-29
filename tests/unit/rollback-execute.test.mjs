@@ -110,6 +110,36 @@ test("execute request blocked on worker identity mismatch", () => {
   assert.ok(guards(result).includes("worker-identity-mismatch"));
 });
 
+test("execute request fails closed when NO worker identity is declared", () => {
+  // declaredWorker null/absent (missing or unparseable cloudflare.config.ts)
+  // would make the identity-matching guard vacuous — --execute must block.
+  for (const declaredWorker of [null, undefined, ""]) {
+    const result = evaluateExecuteRequest({
+      env: READY_ENV,
+      args: READY_ARGS,
+      deploymentsEvidence: { verified: true, newer: false, why: "ok" },
+      rollbackTarget: TARGET_OK,
+      declaredWorker,
+    });
+    assert.equal(result.ok, false, `declaredWorker=${String(declaredWorker)} must block`);
+    assert.ok(guards(result).includes("worker-identity-undeclared"));
+    const reason = result.reasons.find((r) => r.guard === "worker-identity-undeclared");
+    assert.match(reason.why, /fail closed/);
+  }
+});
+
+test("execute request with a declared identity is not blocked by the undeclared guard", () => {
+  const result = evaluateExecuteRequest({
+    env: READY_ENV,
+    args: READY_ARGS,
+    deploymentsEvidence: { verified: true, newer: false, why: "ok" },
+    rollbackTarget: TARGET_OK,
+    declaredWorker: "collections",
+  });
+  assert.equal(result.ok, true);
+  assert.ok(!guards(result).includes("worker-identity-undeclared"));
+});
+
 test("execute request blocked without explicit inputs", () => {
   const result = evaluateExecuteRequest({
     env: READY_ENV,

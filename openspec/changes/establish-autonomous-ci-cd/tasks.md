@@ -68,21 +68,21 @@
 - [ ] 10.4 Commit on a feature branch, push, open one Pull Request with risk/gates/evidence, monitor CI, self-heal within limits, and merge only if required checks pass for the exact commit (otherwise report blocker)
 - [ ] 10.5 Record the task in the ledger and produce the final report with verified/unverified/blocked status
 
-## 11. Check-suite auto-merge, review-triggered CI, and guarded live rollback
+## 11. Auto-merge workflow, review-triggered CI, and guarded live rollback
 
-- [x] 11.1 Add the `pull_request_review` (submitted/edited/dismissed) trigger to `.github/workflows/ci.yml` with a job-level main-base guard on `classify`, the combined `always()` guard on `quality-gate`, adaptive classify (never `--all-gates` for review events), and `pull-requests: read` + `GITHUB_TOKEN` for the independent-QA job; verify YAML parses
-- [x] 11.2 Implement fail-closed `scripts/ci/auto-merge.mjs` (`TRUSTED_AUTHORS`, pure `evaluateAutoMerge`, CLI with squash merge guarded by exact SHA and production-verify dispatch) and `.github/workflows/auto-merge.yml` (`check_suite` only, default-branch workflow, no PR-code checkout); verify unit tests cover external fork, untrusted author, red/pending/untrusted quality-gate, stale/dismissed/self QA approval, draft, non-main base, and the all-green merge case
+- [x] 11.1 Add the `pull_request_review` (submitted/dismissed — `edited` dropped in round 5) trigger to `.github/workflows/ci.yml` with a job-level main-base guard on `classify`, the combined `always()` guard on `quality-gate`, adaptive classify (never `--all-gates` for review events), and `pull-requests: read` + `GITHUB_TOKEN` for the independent-QA job; verify YAML parses
+- [x] 11.2 Implement fail-closed `scripts/ci/auto-merge.mjs` (`TRUSTED_AUTHORS`, pure `evaluateAutoMerge`, CLI with squash merge guarded by exact SHA and production-verify dispatch) and `.github/workflows/auto-merge.yml` (originally `check_suite` only; round 5 redesigned the trigger to `workflow_run` on completed `CI` runs — see 15.1 — because GitHub does not fire `check_suite` triggers for suites created by GitHub Actions; default-branch workflow, no PR-code checkout); verify unit tests cover external fork, untrusted author, red/pending/untrusted quality-gate, stale/dismissed/self QA approval, draft, non-main base, and the all-green merge case
 - [x] 11.3 Add the `workflow_dispatch` `commit` input and a fail-closed `PRODUCTION_URL` blocker message to `.github/workflows/production-verify.yml`; verify YAML parses and `verify-production.mjs` already covers health + homepage smoke with bounded retries
 - [x] 11.4 Extend `scripts/ci/rollback.mjs` with a guarded `--execute` path (credentials + explicit inputs + verified deployments-list ordering + decision-engine guards; dry-run default; deployments API shape marked UNVERIFIED) and unit tests for the new pure functions; verify `--readiness`, `--dry-run`, and `--help` still behave as documented
 - [x] 11.5 Update `docs/ci/github-settings.md`, `docs/ci/cloudflare-deployment.md`, `docs/ci/autonomous-workflow.md`, `docs/ci/overview.md`, `docs/ci/ci-pipeline.md`, `AGENTS.md`, and this change's proposal/design/specs with verified live state and the new chain
-- [ ] 11.6 Observe one live `check_suite` auto-merge and one live review-triggered CI rerun after this change merges to `main` (both workflows activate only from the default branch)
+- [ ] 11.6 Observe one live `workflow_run` auto-merge and one live review-triggered CI rerun after this change merges to `main` (both workflows activate only from the default branch)
 - [ ] 11.7 Owner one-time setup remains blocked: Production Worker `collections` + Cloudflare Workers Builds connection + `PRODUCTION_URL` (native auto-merge toggle optional and not requested)
 
 ## 12. Round-2 hardening (cross-review fixes)
 
 - [x] 12.1 Delivery-policy auto-merge block: `DELIVERY_POLICY_PATTERNS`/`isDeliveryPolicyPath()` + `changedFiles` guard in `evaluateAutoMerge` (fail-closed when evidence missing), CLI paginated PR-files fetch (≤300, fail-closed), tests for workflow-touching blocked all-green, `scripts/ci` blocked, docs/src allowed; documented the bootstrap PR #1 merge as the owner-authorized manual exception. (Round 3 added the previously missing unit coverage for the CLI fetch itself — see 13.2.)
 - [x] 12.2 Trusted QA reviewer allowlist: `TRUSTED_QA_REVIEWERS` exported from `independent-qa.mjs`, enforced in both `evaluateIndependentQa` and `evaluateAutoMerge` (defense in depth), documented interim self-approval exception (`- QA-Session: independent`, bot only) + tests for random approver/bot↔human approvals/self-approval with and without the line; residual risk and second-QA-App recommendation documented in `docs/ci/github-settings.md`
-- [x] 12.3 Auto-merge CLI freshness: `gatherEvidence` re-fetches PR, check-runs, reviews, and files immediately before the merge call and re-decides; head-moved-since-`check_suite` and `mergeable=null` block as exit-0 skips; exact-head-SHA check lookup kept and its empirical verification (PR #1 head `a1e1fc2`, 32 check-runs incl `quality-gate`) documented. (Round 3 strengthened `mergeable` to strictly `true` — see 13.3 — and added unit tests for `gatherEvidence` — see 13.4.)
+- [x] 12.3 Auto-merge CLI freshness: `gatherEvidence` re-fetches PR, check-runs, reviews, and files immediately before the merge call and re-decides; head-moved-since-the-triggering-`workflow_run` payload (guard `head-moved-since-trigger`; renamed from `head-moved-since-suite` in round 5) and `mergeable=null` block as exit-0 skips; exact-head-SHA check lookup kept and its empirical verification (PR #1 head `a1e1fc2`, 32 check-runs incl `quality-gate`) documented. (Round 3 strengthened `mergeable` to strictly `true` — see 13.3 — and added unit tests for `gatherEvidence` — see 13.4.)
 - [x] 12.4 Rollback execute hardening: `evaluateRollbackTarget` (stable version in evidence + active deployment = failed ref) required before POST, post-POST bounded `/api/health` poll via `verifyRollbackHealth` (injectable fetch; failure = exit 1, never re-run rollback; unset `PRODUCTION_URL` = reported unverified), test-mode guard (`ROLLBACK_TEST_MODE=true` + worker name containing `rollback-test`) — all unit-tested; dry-run stays the default and `--execute` was never run live
 - [x] 12.5 `verify-production.mjs` full-flow unit tests added (health commit match + homepage 200 smoke + fail-closed `PRODUCTION_URL` message); script already implemented both checks
 - [x] 12.6 Docs/OpenSpec/AGENTS/policy-manifest updated for 12.1–12.5 with implemented-vs-verified honesty; policy manifest regenerated (`policy-integrity --update`)
@@ -111,8 +111,9 @@ observed live.
   all-page review reads when QA is required, no review fetch when not), and
   the `dispatchProductionVerify` payload shape (`{ref:"main",
   inputs:{commit}}`, exported for testing). Docs/tasks wording corrected to
-  state exactly what is and is not covered (the end-to-end `main()` merge
-  flow and live `check_suite` remain unverified).
+  state exactly what is and is not covered (round 5 later added end-to-end
+  `main()` unit coverage with injected fetch and a temp event payload — see
+  15.2/15.4; a live `workflow_run` merge remains unverified).
 - [x] 13.3 Reviews pagination (High): shared fail-closed bounded collector
   `scripts/ci/paginate.mjs` (`collectPages`, 100/page, 10-page/1000-item cap,
   error when exceeded) used by both `independent-qa.mjs`
@@ -135,6 +136,99 @@ observed live.
   and `wrangler*.{toml,json,jsonc}` (+ tests).
 - [x] 13.8 Policy manifest regenerated; docs/OpenSpec/AGENTS/ledger updated
   honestly for 13.1–13.7.
+
+## 14. Round-4 hardening (independent-QA FAIL findings)
+
+All items verified by local gates only (`test:unit`, `typecheck`, `build`,
+`bundle:validate`, `openspec:validate`); no commit/push was made in this
+round per the task instructions, and none of the fixed behavior has yet been
+observed live.
+
+- [x] 14.1 Diff path spoofing (Critical): `parseUnifiedDiff` now reads
+  `---`/`+++` file headers ONLY before the first `@@` hunk, so hunk content
+  that renders as a header (added `++ b/docs/notes.md` → `+++ b/…`, removed
+  `-- a/docs/notes.md` → `--- a/…`) can no longer overwrite the parsed path;
+  the `diff --git` header remains the always-present fallback. Tests:
+  spoofed-add and spoofed-delete fixtures in `classify-risk.test.mjs` both
+  stay High + independentQa.
+- [x] 14.2 Cross-reviewer revocation (High): `latestDecisiveReviews` sorts
+  reviews defensively by `submitted_at` (tie-broken by `id`) before the
+  per-reviewer latest wins, and the new `findBlockingChangesRequested`
+  helper makes a latest CHANGES_REQUESTED review from ANY user block both
+  `evaluateIndependentQa` and `evaluateAutoMerge` (`qa-changes-requested`
+  guard) even while a trusted approval stands; a DISMISSED latest review of
+  the approver still removes that approval. Trusted approval on the exact
+  head SHA remains required. Tests in `independent-qa.test.mjs` and
+  `auto-merge.test.mjs` (other-reviewer CR, untrusted-reviewer CR,
+  out-of-order dismissal, out-of-order latest approval, sort unit test).
+- [x] 14.3 Rollback declared identity (High): `evaluateExecuteRequest` fails
+  closed with `worker-identity-undeclared` when `declaredWorker` is
+  null/absent — without a declared Worker identity the mismatch guard would
+  be vacuous. Test in `rollback-execute.test.mjs`.
+- [x] 14.4 Nested wrangler delivery-policy paths (Medium):
+  `DELIVERY_POLICY_PATTERNS` now matches `wrangler*.{toml,json,jsonc,json5}`
+  at the repo root OR in any directory; nested paths (e.g.
+  `config/deploy/wrangler.toml`) block auto-merge. Tests in
+  `auto-merge.test.mjs`.
+- [x] 14.5 Policy manifest regenerated; spec deltas (risk-classification,
+  autonomous-pr-delivery, deployment-and-recovery), docs, and the task
+  ledger updated honestly for 14.1–14.4.
+
+## 15. Round-5 trigger redesign (security review CRITICAL)
+
+All items verified by local gates only (`test:unit`, `typecheck`, `build`,
+`bundle:validate`, `openspec:validate`); no commit/push was made in this
+round per the task instructions, and none of the new trigger behavior has
+yet been observed live (the workflow activates only after it lands on
+`main`).
+
+- [x] 15.1 Trigger moved `check_suite` → `workflow_run`:
+  `.github/workflows/auto-merge.yml` now triggers on `workflow_run`
+  `workflows: ["CI"]`, `types: [completed]`. Why: GitHub does not fire
+  `check_suite` trigger events for check suites created by GitHub Actions
+  runs, so the old trigger would never fire when our own CI's quality-gate
+  finished. Job-level `conclusion == 'success'` pre-filter kept; still
+  default-branch-only, no PR checkout, permissions unchanged
+  (`contents`/`pull-requests` write, `checks` read, `actions` write).
+- [x] 15.2 Trigger payload validation (pure `evaluateWorkflowRunTrigger`):
+  conclusion `success`, event in {pull_request, pull_request_review}, path
+  `.github/workflows/ci.yml`, non-empty `head_sha`, and
+  `head_repository.id == repository.id` (fork runs and missing ids block
+  before any API call; invalid payloads exit 0 with skip reasons). Candidate
+  PRs resolve from `workflow_run.pull_requests` with an open-PR head-SHA
+  lookup fallback (the list is frequently empty). Guard renames:
+  `head-moved-since-suite` → `head-moved-since-trigger`. Tests cover
+  fork/wrong-event/wrong-path/wrong-conclusion/missing-payload rejection,
+  empty-`pull_requests` resolution, and the `--pr` operator override.
+- [x] 15.3 Explicit squash message (pure `squashCommitMessage`): merge body
+  carries `commit_title`/`commit_message` built ONLY from the PR number and
+  head SHA — PR title/body/commit messages are never copied, so no
+  author-controlled text or trailers reach the merge commit. Tests assert
+  exact shape and absence of hostile trailer patterns; `main()` test asserts
+  the actual PUT body.
+- [x] 15.4 Production-verify dispatch failure is now an ALERT: recorded in
+  the output JSON (`alerts` + per-record `alert`), printed to stderr, and
+  reflected in a nonzero exit code — the merge itself stands (never unmerged)
+  and is never silently downgraded to a warning. Tested via `main()` with an
+  injected failing dispatch (exit 1 + merge still called).
+- [x] 15.5 Quality-gate workflow provenance: `workflowRunIdFromDetailsUrl`
+  extracts `actions/runs/{id}` from the check-run `details_url`;
+  `gatherEvidence` fetches that run and requires path
+  `.github/workflows/ci.yml` (unreadable run or missing path fails closed
+  with `quality-gate-workflow-unverified`); when no run id is resolvable the
+  enforced minimum stands (GitHub Actions app allowlist + exact success +
+  latest-id). `evaluateAutoMerge` gains the `quality-gate-wrong-workflow`
+  guard. Tests: wrong path blocks, ci.yml/null provenance pass, unreadable
+  run fails closed.
+- [x] 15.6 `ci.yml` `pull_request_review` types reduced to
+  `[submitted, dismissed]` (`edited` dropped — body edits must not
+  re-trigger CI); workflow comment + spec requirement + docs updated.
+- [x] 15.7 Docs/OpenSpec/AGENTS/tasks/ledger updated: `check_suite` →
+  `workflow_run` everywhere with the Actions-suite-suppression rationale;
+  honest status wording (payload validation, squash message, dispatch alert,
+  provenance, and the end-to-end `main()` flow are now unit-verified with
+  injected fetch; a LIVE merge and a live review-triggered rerun remain
+  unobserved); policy manifest regenerated.
 
 ## Workflow follow-up
 

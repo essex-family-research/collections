@@ -186,6 +186,73 @@ test('parseUnifiedDiff tolerates empty input', () => {
 });
 
 // ---------------------------------------------------------------------------
+// Path spoofing: hunk CONTENT that looks like a ---/+++ header must never
+// overwrite the parsed path (round-4 CRITICAL finding).
+// ---------------------------------------------------------------------------
+
+/**
+ * An added line whose CONTENT is `++ b/docs/notes.md` renders in the diff as
+ * `+++ b/docs/notes.md`. Without the first-@@ header boundary that line would
+ * overwrite the real path and misclassify an auth-route edit as a docs edit.
+ */
+const ADDED_PATH_SPOOF_DIFF = [
+  'diff --git a/src/pages/api/auth.ts b/src/pages/api/auth.ts',
+  'index 1111111..2222222 100644',
+  '--- a/src/pages/api/auth.ts',
+  '+++ b/src/pages/api/auth.ts',
+  '@@ -1 +1,2 @@',
+  '-export const GET = null;',
+  '+const session = getCurrentUser();',
+  '+++ b/docs/notes.md', // content: `++ b/docs/notes.md` (added-line prefix + content)
+  '',
+].join('\n');
+
+/**
+ * A removed line whose CONTENT is `-- a/docs/notes.md` renders as
+ * `--- a/docs/notes.md`. For a deletion (`+++ /dev/null`) that line would
+ * overwrite oldPath, which is the fallback path for the deleted file.
+ */
+const REMOVED_PATH_SPOOF_DIFF = [
+  'diff --git a/src/pages/api/auth.ts b/src/pages/api/auth.ts',
+  'deleted file mode 100644',
+  'index 1111111..0000000',
+  '--- a/src/pages/api/auth.ts',
+  '+++ /dev/null',
+  '@@ -1 +0,0 @@',
+  '--- a/docs/notes.md', // content: `-- a/docs/notes.md` (removed-line prefix + content)
+  '',
+].join('\n');
+
+test('added content `++ b/...` cannot spoof the path away from an auth file', () => {
+  const files = parseUnifiedDiff(ADDED_PATH_SPOOF_DIFF);
+  assert.equal(files.length, 1);
+  assert.equal(files[0].path, 'src/pages/api/auth.ts', 'path spoofed by hunk content');
+  assert.ok(files[0].added.includes('++ b/docs/notes.md'));
+  assert.ok(
+    !files.some((f) => f.path === 'docs/notes.md'),
+    'the spoofed docs path must not appear as a changed file',
+  );
+  const result = classifyChange({ files });
+  assert.equal(result.riskLevel, 'high', 'auth-route edit must stay High');
+  assert.equal(result.gates.independentQa, true);
+});
+
+test('removed content `-- a/...` cannot spoof the deleted file path', () => {
+  const files = parseUnifiedDiff(REMOVED_PATH_SPOOF_DIFF);
+  assert.equal(files.length, 1);
+  assert.equal(files[0].path, 'src/pages/api/auth.ts', 'path spoofed by hunk content');
+  assert.equal(files[0].status, 'D');
+  assert.ok(files[0].removed.includes('-- a/docs/notes.md'));
+  assert.ok(
+    !files.some((f) => f.path === 'docs/notes.md'),
+    'the spoofed docs path must not appear as a changed file',
+  );
+  const result = classifyChange({ files });
+  assert.equal(result.riskLevel, 'high', 'deleted auth route must stay High');
+  assert.equal(result.gates.independentQa, true);
+});
+
+// ---------------------------------------------------------------------------
 // CLI behavior (fail-closed contract used by the quality gate)
 // ---------------------------------------------------------------------------
 

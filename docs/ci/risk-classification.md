@@ -18,6 +18,12 @@ source of truth for CI job conditions and aggregation.
   routed through the same path rules as the new one, so moving a Critical file
   *away* (e.g. `.github/workflows/ci.yml` or `cloudflare.config.ts` into
   `docs/`) still classifies Critical + independent QA.
+- **Diff content cannot spoof paths**: `---`/`+++` file headers are read only
+  *before* the first `@@` hunk, so a changed line whose content merely looks
+  like a header (an added `++ b/docs/notes.md` renders as `+++ b/…`, a removed
+  `-- a/docs/notes.md` renders as `--- a/…`) never overwrites the real file
+  path — an auth-route edit disguised as a docs edit stays High + independent
+  QA.
 - **Unknown scope fails closed**: any file matching no path rule (new
   extension, binary, unexpected directory) forces Critical + the Full CI
   Suite. An empty diff also fails closed to Critical.

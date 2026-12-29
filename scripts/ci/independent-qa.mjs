@@ -122,12 +122,39 @@ function extractSection(body, heading) {
 }
 
 /**
+ * Defensive chronological order for reviews. GitHub returns reviews
+ * oldest-first, but the gate must not depend on array order: a page merge, a
+ * re-fetch, or a caller-supplied list could arrive in any order, and "last in
+ * the array" is not a trustworthy proxy for "latest". Sort by `submitted_at`,
+ * tie-broken by the monotonically increasing review `id`; a field missing
+ * from EITHER review is not comparable, so that pair falls through to the
+ * stable sort's original relative order.
+ */
+function compareReviewRecency(a, b) {
+  const ta = a?.submitted_at;
+  const tb = b?.submitted_at;
+  if (typeof ta === "string" && typeof tb === "string" && ta !== tb) {
+    return ta < tb ? -1 : 1;
+  }
+  const ia = Number(a?.id);
+  const ib = Number(b?.id);
+  if (Number.isFinite(ia) && Number.isFinite(ib) && ia !== ib) {
+    return ia - ib;
+  }
+  return 0; // stable sort keeps the caller's order for ties/missing metadata
+}
+
+/**
  * Latest decisive review state per reviewer. Comments do not revoke an
- * approval; CHANGES_REQUESTED and DISMISSED do.
+ * approval; CHANGES_REQUESTED and DISMISSED do. Reviews are sorted
+ * defensively (submitted_at/id) before the per-reviewer latest wins, so a
+ * dismissal or changes-requested listed BEFORE the approval it revokes still
+ * revokes it.
  */
 export function latestDecisiveReviews(reviews) {
+  const ordered = [...(reviews ?? [])].sort(compareReviewRecency);
   const latest = new Map();
-  for (const review of reviews ?? []) {
+  for (const review of ordered) {
     const login = review?.user?.login;
     const state = review?.state;
     if (!login || !["APPROVED", "CHANGES_REQUESTED", "DISMISSED"].includes(state)) {
@@ -136,6 +163,22 @@ export function latestDecisiveReviews(reviews) {
     latest.set(login.toLowerCase(), review);
   }
   return [...latest.values()];
+}
+
+/**
+ * The first reviewer whose LATEST decisive review is CHANGES_REQUESTED, if
+ * any. A changes-requested review from ANY user — not only the trusted
+ * approver — blocks the QA gate and auto-merge, even while another trusted
+ * approval stands. A DISMISSED latest review needs no special case here: it
+ * removes that reviewer's approval entirely, so the trusted-approval
+ * requirement below fails without it.
+ */
+export function findBlockingChangesRequested(reviews) {
+  return (
+    latestDecisiveReviews(reviews).find(
+      (review) => review?.state === "CHANGES_REQUESTED",
+    ) ?? null
+  );
 }
 
 /**
@@ -247,6 +290,23 @@ export function evaluateIndependentQa(input = {}) {
   const selfQaException =
     author === QA_SELF_APPROVAL_LOGIN.toLowerCase() &&
     hasIndependentQaSessionLine(body);
+
+  // Cross-reviewer revocation: the LATEST decisive review of ANY reviewer
+  // being CHANGES_REQUESTED blocks the gate even while a trusted approval
+  // stands. (A DISMISSED latest review of the approving reviewer is caught by
+  // the per-reviewer "latest wins" approval search below — the dismissal
+  // removes the approval itself.)
+  const blocking = findBlockingChangesRequested(reviews);
+  if (blocking) {
+    return {
+      ok: false,
+      mode: "pr",
+      reviewer: reviewerLine,
+      reviewedCommit: reviewed,
+      why: `latest decisive review by ${blocking.user?.login ?? "unknown"} is CHANGES_REQUESTED — a changes-requested review from any reviewer blocks independent QA even when another trusted approval stands`,
+    };
+  }
+
   const approval = latestDecisiveReviews(reviews).find((review) => {
     const login = review.user.login.toLowerCase();
     if (

@@ -137,7 +137,9 @@ reported as unverified rather than claimed successful.
 Executing rollback against a Worker identity different from the one declared
 in configuration SHALL require an explicit test-mode environment flag AND a
 worker name identifying it as a rollback test target; anything else MUST be
-blocked.
+blocked. When configuration declares no Worker identity at all (the declared
+identity is unavailable or unparseable), execution SHALL fail closed — there
+is nothing to verify the requested worker name against.
 
 #### Scenario: Test mode with a named test Worker is allowed
 - **WHEN** test mode is enabled and the worker name identifies a rollback test target
@@ -146,6 +148,10 @@ blocked.
 #### Scenario: Mismatched worker without test mode blocks
 - **WHEN** the worker name differs from the declared identity without the test-mode flag, or the flag is set but the name does not identify a test target
 - **THEN** execution is blocked with a worker-identity reason
+
+#### Scenario: No declared worker identity blocks execution
+- **WHEN** `--execute` is requested while no Worker identity is declared in configuration
+- **THEN** execution is blocked with a worker-identity-undeclared reason before any mutation
 
 ### Requirement: Preview environment is optional and isolated
 A Preview environment SHALL be created only when needed (for example, High or

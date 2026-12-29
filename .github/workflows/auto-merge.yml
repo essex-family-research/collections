@@ -1,24 +1,33 @@
 # Fail-closed automatic merge for fully verified Pull Requests.
 #
-# Why check_suite: the repository has allow_auto_merge=false, so GitHub's
-# native auto-merge is unavailable. check_suite/completed fires whenever a
-# check suite (including CI's required quality-gate) finishes for a commit.
+# Why workflow_run (NOT check_suite): GitHub does not fire check_suite
+# trigger events for check suites created by GitHub Actions runs, so a
+# check_suite-triggered workflow would never run after this repository's own
+# CI — the only suite that matters — completed. workflow_run with
+# workflows: ["CI"], types: [completed] fires exactly when a CI run finishes.
+# The script re-verifies the full workflow_run payload fail-closed
+# (conclusion success, event pull_request/pull_request_review, path
+# .github/workflows/ci.yml, head_sha present, head_repository id == repository
+# id so fork runs are blocked) and then re-verifies every merge guard from the
+# GitHub API before merging.
 #
 # Why this is safe without checkout of PR code: GitHub only runs a
-# check_suite-triggered workflow from the DEFAULT BRANCH, never from a PR's
-# version of the workflow file. This job checks out the default branch and
-# reads PR/check/review state from the GitHub API — it never executes code
-# from the Pull Request. All merge guards live in scripts/ci/auto-merge.mjs
-# (external/fork PRs never auto-merge; trusted authors only; trusted
-# quality-gate success on the exact head SHA; independent-QA approval on the
-# exact head SHA when the gate requires it; clean mergeable state).
+# workflow_run-triggered workflow from the DEFAULT BRANCH's workflow file,
+# never from a PR's version of the workflow file. This job checks out the
+# default branch and reads PR/check/review state from the GitHub API — it
+# never executes code from the Pull Request. All merge guards live in
+# scripts/ci/auto-merge.mjs (external/fork PRs never auto-merge; trusted
+# authors only; trusted quality-gate success on the exact head SHA;
+# independent-QA approval on the exact head SHA when the gate requires it;
+# clean mergeable state).
 #
 # Activation note: this workflow file only takes effect once it exists on the
 # default branch — i.e., after the PR that introduces it merges.
 name: Auto merge
 
 on:
-  check_suite:
+  workflow_run:
+    workflows: ["CI"]
     types: [completed]
 
 permissions:
@@ -33,9 +42,11 @@ concurrency:
 
 jobs:
   auto-merge:
-    # Only act on successful GitHub Actions suites (ours); every decision is
-    # still re-verified fail-closed by scripts/ci/auto-merge.mjs.
-    if: github.event.check_suite.app.slug == 'github-actions' && github.event.check_suite.conclusion == 'success'
+    # Cheap pre-filter only: successful CI runs. scripts/ci/auto-merge.mjs
+    # re-validates the entire workflow_run payload (event, path, head_sha,
+    # head_repository id — fork runs blocked) and every PR-level guard
+    # fail-closed; a skip is always reported with reasons.
+    if: github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:

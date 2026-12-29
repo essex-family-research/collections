@@ -3,10 +3,20 @@
  * Fail-closed auto-merge decision + CLI.
  *
  * The repository has allow_auto_merge=false, so GitHub's native auto-merge is
- * unavailable; .github/workflows/auto-merge.yml runs this script when a
- * check_suite completes. The workflow file itself runs from the default branch
- * and never executes pull-request code — every decision is derived from GitHub
- * API state (PR metadata, check runs, reviews) read here.
+ * unavailable; .github/workflows/auto-merge.yml runs this script on the
+ * workflow_run/completed event of the CI workflow. check_suite CANNOT be
+ * used: GitHub does not fire check_suite trigger events for check suites
+ * created by GitHub Actions runs, so a check_suite-triggered workflow would
+ * never run after this repository's own CI (the only suite that matters)
+ * finished. workflow_run triggers execute the DEFAULT BRANCH's workflow file
+ * and never pull-request code — every decision here is derived from GitHub
+ * API state (PR metadata, check runs, reviews) read over the API.
+ *
+ * Pure trigger validation: evaluateWorkflowRunTrigger(payload) requires the
+ * workflow_run object with conclusion `success`, event in {pull_request,
+ * pull_request_review}, path `.github/workflows/ci.yml`, a non-empty
+ * head_sha, and head_repository.id === repository.id (fork runs block even
+ * before any API evidence is read).
  *
  * Pure decision: evaluateAutoMerge(input). All guards fail closed:
  *   1. PR is open, non-draft, and targets main.
@@ -18,16 +28,22 @@
  *      contain any DELIVERY_POLICY_PATTERNS match. Critical delivery-policy
  *      changes (.github/**, scripts/ci/**, openspec/config.yaml,
  *      cloudflare.config.ts/js/mjs, astro.config.mjs/ts, wrangler*.{toml,json,
- *      jsonc}, policy manifest) are NEVER auto-merged — even all-green — and
- *      require the owner/manual path. The evidence list includes each file's
- *      `previous_filename`, so RENAMING a policy file away still blocks. The
- *      bootstrap PR that introduces these very files is the documented
- *      owner-authorized exception, executed by the agent, not by this workflow.
+ *      jsonc} in any directory, policy manifest) are NEVER auto-merged — even
+ *      all-green — and require the owner/manual path. The evidence list
+ *      includes each file's `previous_filename`, so RENAMING a policy file
+ *      away still blocks. The bootstrap PR that introduces these very files
+ *      is the documented owner-authorized exception, executed by the agent,
+ *      not by this workflow.
  *   4. The exact head SHA carries a `quality-gate` check-run from the trusted
  *      GitHub Actions app (slug `github-actions` or app id 15368), completed
- *      with conclusion success. (Empirically verified 2026-12-28: check-runs
- *      for PR #1 are attached to head SHA a1e1fc2 — 32 check-runs including
- *      quality-gate — so the exact-head-SHA lookup is the correct anchor.)
+ *      with conclusion success, and (when API data is available) belonging to
+ *      a workflow run whose path is `.github/workflows/ci.yml`
+ *      (gateWorkflowPath, resolved from the check-run details_url →
+ *      actions/runs/{id}). When details_url carries no run id, the app
+ *      allowlist + exact success + latest-id rules remain the enforced
+ *      minimum. (Empirically verified 2026-12-28: check-runs for PR #1 are
+ *      attached to head SHA a1e1fc2 — 32 check-runs including quality-gate —
+ *      so the exact-head-SHA lookup is the correct anchor.)
  *   5. Independent QA:
  *        - an `independent-qa` check-run present on the head SHA must be
  *          success (or skipped when not required);
@@ -35,10 +51,14 @@
  *        - absent + qaRequired=true → block;
  *        - when qaRequired, additionally require the latest decisive review
  *          per reviewer to be APPROVED on the exact head SHA by a reviewer
- *          in TRUSTED_QA_REVIEWERS and distinct from the author
- *          (dismissed/changes-requested revoke; stale approvals on other SHAs
- *          never count; approvers outside the allowlist never count). Reviews
- *          are read across ALL pages with a fail-closed cap (paginate.mjs).
+ *          in TRUSTED_QA_REVIEWERS and distinct from the author (reviews are
+ *          sorted defensively by submitted_at/id before the per-reviewer
+ *          latest wins; a DISMISSED latest revokes that reviewer's approval,
+ *          and a CHANGES_REQUESTED latest from ANY reviewer — trusted or not
+ *          — blocks outright even while another trusted approval stands;
+ *          stale approvals on other SHAs never count; approvers outside the
+ *          allowlist never count). Reviews are read across ALL pages with a
+ *          fail-closed cap (paginate.mjs).
  *          The one documented interim exception: author == reviewer ==
  *          michael-ai-agent[bot] when the attestation carries
  *          `- QA-Session: independent` (see independent-qa.mjs).
@@ -46,21 +66,29 @@
  *      (GitHub still computing mergeability — `mergeable=null` — as well as
  *      `false` or an absent/undefined value all fail closed).
  *
- * CLI (main): GITHUB_REPOSITORY + GITHUB_TOKEN plus either a check_suite
- * payload (GITHUB_EVENT_PATH) or --pr N. Candidates come from
- * check_suite.pull_requests, falling back to open-PR head-sha matching.
- * Evidence (PR, check-runs, reviews, changed files) is fetched with
- * pagination and, immediately before the merge call, RE-FETCHED and
- * re-decided: a head SHA that moved since the check_suite payload, a
- * mergeable value other than `true`, or any freshly failing guard blocks with
- * an exit-0 skip. Changed-file evidence is fetched up to 300 paths (including
- * each file's `previous_filename`, so rename-away bypasses are visible); more
- * (or a fetch failure) fails closed. Merges are squash-only via
- * PUT /pulls/{n}/merge guarded with the exact head `sha`, then dispatches
- * production-verify (dispatch failure is a warning, never a merge failure).
+ * CLI (main): GITHUB_REPOSITORY + GITHUB_TOKEN plus the workflow_run payload
+ * (GITHUB_EVENT_PATH, validated fail-closed by evaluateWorkflowRunTrigger)
+ * or an operator `--pr N` override. Candidates come from
+ * workflow_run.pull_requests, falling back to open-PR head-sha matching
+ * (workflow_run.pull_requests is frequently EMPTY for fork-era events, so the
+ * head-SHA lookup is the primary resolution path). Evidence (PR, check-runs,
+ * reviews, changed files) is fetched with pagination and, immediately before
+ * the merge call, RE-FETCHED and re-decided: a head SHA that moved since the
+ * workflow_run payload, a mergeable value other than `true`, or any freshly
+ * failing guard blocks with an exit-0 skip. Changed-file evidence is fetched
+ * up to 300 paths (including each file's `previous_filename`, so rename-away
+ * bypasses are visible); more (or a fetch failure) fails closed. Merges are
+ * squash-only via PUT /pulls/{n}/merge guarded with the exact head `sha`,
+ * with an explicit commit_title/commit_message built ONLY from the PR number
+ * and head SHA (no author-controlled text or trailers ever reach the merge
+ * commit), then dispatches production-verify with the merge SHA; a dispatch
+ * failure is an ALERT that makes this CLI exit nonzero — the merge itself
+ * stands (it cannot be un-merged) and is never silently downgraded to a
+ * warning.
  *
  * Exit codes: 0 = merged or correctly skipped (external/untrusted/not-ready
- * are skips with a reason); 1 = API/usage error.
+ * are skips with a reason); 1 = API/usage error, or a post-merge
+ * production-verify dispatch failure (alert in output + stderr).
  */
 import process from "node:process";
 import { existsSync, readFileSync } from "node:fs";
@@ -68,6 +96,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   latestDecisiveReviews,
+  findBlockingChangesRequested,
   isTrustedQaReviewer,
   hasIndependentQaSessionLine,
   QA_SELF_APPROVAL_LOGIN,
@@ -98,7 +127,7 @@ export const DELIVERY_POLICY_PATTERNS = Object.freeze([
   /^openspec\/config\.ya?ml$/,
   /^cloudflare\.config\.(ts|js|mjs)$/,
   /^astro\.config\.(mjs|ts)$/,
-  /^wrangler[^/]*\.(json5?|jsonc|toml)$/, // wrangler.toml/json/jsonc variants
+  /(^|\/)wrangler[^/]*\.(json5?|jsonc|toml)$/, // wrangler.toml/json/jsonc variants — at the repo root OR in ANY directory (a nested wrangler.toml is still deploy config)
 ]);
 
 /** Whether a changed-file path is a Critical delivery-policy path. */
@@ -109,12 +138,12 @@ export function isDeliveryPolicyPath(filePath) {
 }
 
 /**
- * Whether the PR head moved since the check_suite payload that triggered
- * this run (stale evidence → block; the newer suite event will re-run).
+ * Whether the PR head moved since the workflow_run payload that triggered
+ * this run (stale evidence → block; the newer run event will re-evaluate).
  */
-export function headMovedSinceSuite(suiteHeadSha, prHeadSha) {
-  if (!suiteHeadSha || !prHeadSha) return false;
-  return String(suiteHeadSha).toLowerCase() !== String(prHeadSha).toLowerCase();
+export function headMovedSinceTrigger(triggerHeadSha, prHeadSha) {
+  if (!triggerHeadSha || !prHeadSha) return false;
+  return String(triggerHeadSha).toLowerCase() !== String(prHeadSha).toLowerCase();
 }
 
 const API_VERSION = "2022-11-28";
@@ -131,6 +160,134 @@ export function isTrustedCheck(check) {
   if (!check || typeof check !== "object") return false;
   if (check.app?.id === GITHUB_ACTIONS_APP_ID) return true;
   return check.app?.slug === "github-actions";
+}
+
+// ---------------------------------------------------------------------------
+// workflow_run trigger validation (pure)
+// ---------------------------------------------------------------------------
+
+/** The only workflow path whose completed runs may trigger auto-merge. */
+export const CI_WORKFLOW_PATH = ".github/workflows/ci.yml";
+
+/**
+ * The only workflow_run events whose completion may trigger auto-merge:
+ * pull-request CI and review-triggered CI reruns. Anything else (dispatch,
+ * nightly workflow_call, push) is filtered out fail-closed.
+ */
+export const TRIGGERING_RUN_EVENTS = Object.freeze([
+  "pull_request",
+  "pull_request_review",
+]);
+
+/**
+ * Pure validation of the workflow_run event payload that triggered this run
+ * (GITHUB_EVENT_PATH). Every clause fails closed:
+ *   - `workflow_run` object present;
+ *   - conclusion is exactly `success`;
+ *   - event is pull_request or pull_request_review;
+ *   - path is exactly `.github/workflows/ci.yml` (another workflow's
+ *     completion — even a same-named check inside it — never triggers);
+ *   - head_sha present (the evidence anchor);
+ *   - head_repository.id === repository.id, with both ids present: a fork
+ *     run (or a payload missing either id) can never trigger a merge.
+ * @param {object|null} payload parsed workflow_run event payload
+ * @returns {{ok: boolean, reasons: Array<{guard: string, why: string}>,
+ *            headSha: string|null}}
+ */
+export function evaluateWorkflowRunTrigger(payload) {
+  const reasons = [];
+  const push = (guard, why) => reasons.push({ guard, why });
+  const run = payload?.workflow_run ?? null;
+  if (!run || typeof run !== "object") {
+    push(
+      "workflow-run-missing",
+      "event payload carries no workflow_run object — the triggering CI run cannot be verified (fail closed)",
+    );
+    return { ok: false, reasons, headSha: null };
+  }
+
+  const conclusion = String(run.conclusion ?? "").toLowerCase();
+  if (conclusion !== "success") {
+    push(
+      "workflow-run-conclusion",
+      `triggering run concluded ${run.conclusion ?? "unknown"}, expected success (fail closed)`,
+    );
+  }
+
+  const event = typeof run.event === "string" ? run.event : null;
+  if (!event || !TRIGGERING_RUN_EVENTS.includes(event)) {
+    push(
+      "workflow-run-event",
+      `triggering run event is ${event ?? "unknown"}, expected ${TRIGGERING_RUN_EVENTS.join(" or ")} — only pull-request CI runs may trigger auto-merge`,
+    );
+  }
+
+  const runPath = typeof run.path === "string" ? run.path : null;
+  if (runPath !== CI_WORKFLOW_PATH) {
+    push(
+      "workflow-run-path",
+      `triggering run path is ${runPath ?? "unknown"}, expected ${CI_WORKFLOW_PATH} — only the CI workflow's completion may trigger auto-merge (fail closed)`,
+    );
+  }
+
+  const headSha =
+    typeof run.head_sha === "string" && run.head_sha.length > 0
+      ? run.head_sha
+      : null;
+  if (!headSha) {
+    push(
+      "workflow-run-head-sha",
+      "workflow_run.head_sha is missing — there is no commit to anchor evidence to (fail closed)",
+    );
+  }
+
+  const baseRepoId = payload?.repository?.id ?? run.repository?.id ?? null;
+  const headRepoId = run.head_repository?.id ?? null;
+  if (typeof baseRepoId !== "number" || typeof headRepoId !== "number") {
+    push(
+      "workflow-run-repo-ids",
+      "repository/head_repository ids are missing from the payload — cannot prove the run is same-repository (fail closed)",
+    );
+  } else if (headRepoId !== baseRepoId) {
+    push(
+      "workflow-run-fork",
+      `run head repository id ${headRepoId} does not equal repository id ${baseRepoId} — fork/external workflow runs never trigger auto-merge`,
+    );
+  }
+
+  return { ok: reasons.length === 0, reasons, headSha };
+}
+
+/**
+ * Extract the workflow-run id from a check-run's `details_url`
+ * (`…/actions/runs/{id}` or `…/actions/runs/{id}/job/{id}`). Returns null
+ * when the URL carries no run id — callers then fall back to the enforced
+ * minimum (trusted app slug + exact success + latest id).
+ */
+export function workflowRunIdFromDetailsUrl(detailsUrl) {
+  if (typeof detailsUrl !== "string" || detailsUrl.length === 0) return null;
+  const match = detailsUrl.match(/\/actions\/runs\/(\d+)/);
+  if (!match) return null;
+  const id = Number(match[1]);
+  return Number.isSafeInteger(id) && id > 0 ? id : null;
+}
+
+/**
+ * Explicit squash commit title + message for the merge API. Built ONLY from
+ * the PR number and the head SHA — never the PR title, body, branch name, or
+ * any commit message — so no author-controlled text (trailers such as
+ * Co-Authored-By/Signed-off-by, commands, links) can ride into `main`
+ * through the merge commit.
+ * @param {{prNumber: number|string, headSha: string}} input
+ * @returns {{commit_title: string, commit_message: string}}
+ */
+export function squashCommitMessage({ prNumber, headSha }) {
+  const sha = String(headSha ?? "");
+  const short = sha.slice(0, 7);
+  return {
+    commit_title: `PR #${prNumber} squash ${short}`,
+    commit_message: `Automated squash merge of PR #${prNumber} at ${sha}. Verified by fail-closed auto-merge guards on the exact head SHA.`,
+  };
 }
 
 /** Latest (highest id) completed check-run with this name on this SHA. */
@@ -172,7 +329,8 @@ export function deriveQaRequired(checkRuns) {
  *               mergeable?: boolean|null,
  *               head?: {sha?: string, repo?: {full_name?: string}|null},
  *               user?: {login?: string}},
- *          checkRuns?: Array, reviews?: Array|null}} input
+ *          checkRuns?: Array, reviews?: Array|null,
+ *          gateWorkflowPath?: string|null}} input
  * @returns {{schema: string, ok: boolean, action: "merge"|"skip",
  *            reasons: Array<{guard: string, why: string}>, headSha: string|null,
  *            prNumber: number|null, qaRequired: boolean}}
@@ -294,6 +452,21 @@ export function evaluateAutoMerge(input = {}) {
         "quality-gate-failed",
         `quality-gate concluded ${gate.conclusion ?? "unknown"}`,
       );
+    } else if (
+      // Provenance check (when API data is available): the check-run must
+      // belong to a workflow run of .github/workflows/ci.yml — a same-named
+      // check from another workflow (or a spoofed details_url pointing
+      // elsewhere) never counts. `gateWorkflowPath === null/undefined` means
+      // details_url carried no run id; the app allowlist + exact success +
+      // latest-id rules above remain the enforced minimum in that case.
+      typeof input.gateWorkflowPath === "string" &&
+      input.gateWorkflowPath.length > 0 &&
+      input.gateWorkflowPath !== CI_WORKFLOW_PATH
+    ) {
+      push(
+        "quality-gate-wrong-workflow",
+        `quality-gate check-run belongs to workflow run path ${input.gateWorkflowPath}, expected ${CI_WORKFLOW_PATH} — only the CI workflow's quality-gate may authorize a merge`,
+      );
     }
 
     // 5b. independent-qa check-run semantics.
@@ -337,6 +510,21 @@ export function evaluateAutoMerge(input = {}) {
           "independent QA required but no review evidence was supplied",
         );
       } else {
+        // Cross-reviewer revocation: the LATEST decisive review of ANY
+        // reviewer being CHANGES_REQUESTED blocks the merge even while a
+        // trusted approval stands. Reviews are ordered defensively
+        // (submitted_at/id) inside latestDecisiveReviews, so a dismissal or
+        // changes-requested listed before the approval it revokes still wins
+        // as the reviewer's latest. A DISMISSED latest review of the approver
+        // removes that approval entirely and is caught by the approval search
+        // below (stale/revoked messaging).
+        const blocking = findBlockingChangesRequested(reviews);
+        if (blocking) {
+          push(
+            "qa-changes-requested",
+            `latest decisive review by ${blocking.user?.login ?? "unknown"} is CHANGES_REQUESTED — a changes-requested review from any reviewer blocks the QA gate and auto-merge, even when another trusted approval stands`,
+          );
+        }
         const authorLower = String(author ?? "").toLowerCase();
         const selfQaException =
           authorLower === QA_SELF_APPROVAL_LOGIN.toLowerCase() &&
@@ -455,14 +643,14 @@ function parseArgs(argv) {
   return args;
 }
 
-/** Candidate PR numbers for this check_suite (payload) or --pr override. */
+/** Candidate PR numbers for this workflow_run payload or --pr override. */
 export function candidatePrNumbers(payload, prOverride) {
   if (prOverride) return [prOverride];
-  const listed = payload?.check_suite?.pull_requests;
+  const listed = payload?.workflow_run?.pull_requests;
   if (Array.isArray(listed) && listed.length > 0) {
     return listed.map((pr) => pr.number).filter(Number.isInteger);
   }
-  return []; // caller falls back to open-PR head-sha matching
+  return []; // workflow_run.pull_requests is often empty → caller falls back to open-PR head-sha matching
 }
 
 async function openPrNumbersForHead(repo, token, headSha, fetchImpl) {
@@ -545,14 +733,14 @@ export async function gatherEvidence({
   repo,
   token,
   number,
-  suiteHeadSha = null,
+  triggerHeadSha = null,
   fetchImpl = fetch,
 }) {
   const pr = await ghFetch(
     `https://api.github.com/repos/${repo}/pulls/${number}`,
     { token, fetchImpl },
   );
-  const headSha = pr?.head?.sha ?? suiteHeadSha;
+  const headSha = pr?.head?.sha ?? triggerHeadSha;
   if (!headSha) {
     return {
       pr,
@@ -560,13 +748,13 @@ export async function gatherEvidence({
       error: { guard: "head-unresolved", why: "no head SHA available" },
     };
   }
-  if (headMovedSinceSuite(suiteHeadSha, pr?.head?.sha)) {
+  if (headMovedSinceTrigger(triggerHeadSha, pr?.head?.sha)) {
     return {
       pr,
       headSha,
       error: {
-        guard: "head-moved-since-suite",
-        why: `PR head is ${pr.head.sha} but this check_suite fired for ${suiteHeadSha} — evidence is stale; the newer suite event will re-evaluate`,
+        guard: "head-moved-since-trigger",
+        why: `PR head is ${pr.head.sha} but this workflow_run fired for ${triggerHeadSha} — evidence is stale; the newer run event will re-evaluate`,
       },
     };
   }
@@ -580,6 +768,44 @@ export async function gatherEvidence({
     throw new Error(
       "more than 100 check-runs on head; cannot verify complete evidence",
     );
+  }
+
+  // Quality-gate provenance (when API data is available): resolve the
+  // workflow run behind the gate check-run's details_url and read its path,
+  // so evaluateAutoMerge can require .github/workflows/ci.yml itself. A
+  // details_url with no run id leaves this null — the enforced minimum then
+  // is the trusted-app allowlist + exact success + latest-id rules. A run id
+  // that cannot be read fails closed (unverifiable provenance).
+  let gateWorkflowPath = null;
+  const gateCheck = pickLatestCheckRun(checkRuns, "quality-gate", headSha);
+  const gateRunId = workflowRunIdFromDetailsUrl(gateCheck?.details_url);
+  if (gateRunId !== null) {
+    try {
+      const gateRun = await ghFetch(
+        `https://api.github.com/repos/${repo}/actions/runs/${gateRunId}`,
+        { token, fetchImpl },
+      );
+      if (typeof gateRun?.path !== "string" || gateRun.path.length === 0) {
+        return {
+          pr,
+          headSha,
+          error: {
+            guard: "quality-gate-workflow-unverified",
+            why: `workflow run ${gateRunId} behind the quality-gate check carries no workflow path — provenance cannot be verified (fail closed)`,
+          },
+        };
+      }
+      gateWorkflowPath = gateRun.path;
+    } catch (err) {
+      return {
+        pr,
+        headSha,
+        error: {
+          guard: "quality-gate-workflow-unverified",
+          why: `cannot read workflow run ${gateRunId} behind the quality-gate check (fail closed): ${err.message}`,
+        },
+      };
+    }
   }
 
   let changedFiles;
@@ -609,7 +835,15 @@ export async function gatherEvidence({
       )
     : null;
 
-  return { pr, headSha, checkRuns, reviews, changedFiles, qaRequired };
+  return {
+    pr,
+    headSha,
+    checkRuns,
+    reviews,
+    changedFiles,
+    qaRequired,
+    gateWorkflowPath,
+  };
 }
 
 export async function main({
@@ -650,14 +884,50 @@ export async function main({
     }
   }
 
-  const suiteHeadSha = payload?.check_suite?.head_sha ?? null;
+  // Trigger validation (fail closed, skipped only for the explicit operator
+  // --pr override): the workflow_run payload must prove this is a completed,
+  // successful CI run (.github/workflows/ci.yml) for a same-repository
+  // pull_request/pull_request_review head. Anything else is a skip with
+  // reasons — it never proceeds to evidence gathering, and never merges.
+  let triggerHeadSha = null;
+  if (!args.pr) {
+    const trigger = evaluateWorkflowRunTrigger(payload);
+    if (!trigger.ok) {
+      console.log(
+        JSON.stringify(
+          {
+            schema: "essex-collections.auto-merge.v1",
+            ok: false,
+            action: "skip",
+            reasons: trigger.reasons,
+            decisions: [],
+          },
+          null,
+          2,
+        ),
+      );
+      return 0;
+    }
+    triggerHeadSha = trigger.headSha;
+  } else {
+    // Operator override: payload may be absent; freshness then compares
+    // against workflow_run.head_sha when the payload exists.
+    triggerHeadSha = payload?.workflow_run?.head_sha ?? null;
+  }
+
+  // Post-merge production-verify dispatch failures alert and exit nonzero
+  // (the merge itself stands — it is never silently downgraded to a warning).
+  const alerts = [];
 
   try {
     let numbers = candidatePrNumbers(payload, args.pr);
     if (numbers.length === 0) {
       if (args.pr) numbers = [args.pr];
-      else if (suiteHeadSha) {
-        numbers = await openPrNumbersForHead(repo, token, suiteHeadSha, fetchFn);
+      else if (triggerHeadSha) {
+        // workflow_run.pull_requests is frequently empty (fork-era runs and
+        // some completed-run deliveries) — resolve candidates by matching
+        // open PRs' head SHA against the triggering run's head_sha.
+        numbers = await openPrNumbersForHead(repo, token, triggerHeadSha, fetchFn);
       }
       if (numbers.length === 0) {
         console.log(
@@ -669,7 +939,7 @@ export async function main({
               reasons: [
                 {
                   guard: "no-candidate-pr",
-                  why: "check_suite lists no PRs and no open PR matches the head SHA",
+                  why: "workflow_run lists no PRs and no open PR matches the head SHA",
                 },
               ],
               decisions: [],
@@ -688,7 +958,7 @@ export async function main({
         repo,
         token,
         number,
-        suiteHeadSha,
+        triggerHeadSha,
         fetchImpl: fetchFn,
       });
       if (first.error) {
@@ -710,6 +980,7 @@ export async function main({
         checkRuns: first.checkRuns,
         reviews: first.reviews,
         changedFiles: first.changedFiles,
+        gateWorkflowPath: first.gateWorkflowPath,
       });
       const record = { pr: number, headSha: first.headSha, ...decision };
 
@@ -721,7 +992,7 @@ export async function main({
           repo,
           token,
           number,
-          suiteHeadSha,
+          triggerHeadSha,
           fetchImpl: fetchFn,
         });
         let freshDecision = null;
@@ -750,6 +1021,7 @@ export async function main({
             checkRuns: fresh.checkRuns,
             reviews: fresh.reviews,
             changedFiles: fresh.changedFiles,
+            gateWorkflowPath: fresh.gateWorkflowPath,
           });
           if (!freshDecision.ok) {
             record.mergeBlocked = freshDecision.reasons;
@@ -758,12 +1030,24 @@ export async function main({
 
         if (!record.mergeBlocked) {
           const headSha = fresh.headSha;
+          // Explicit squash title/message: built ONLY from the PR number and
+          // head SHA — never the PR title, body, or any commit message — so
+          // no author-controlled text or trailers reach the merge commit.
+          const squash = squashCommitMessage({
+            prNumber: number,
+            headSha,
+          });
           const merged = await ghFetch(
             `https://api.github.com/repos/${repo}/pulls/${number}/merge`,
             {
               token,
               method: "PUT",
-              body: { sha: headSha, merge_method: "squash" },
+              body: {
+                sha: headSha,
+                merge_method: "squash",
+                commit_title: squash.commit_title,
+                commit_message: squash.commit_message,
+              },
               fetchImpl: fetchFn,
             },
           );
@@ -776,16 +1060,20 @@ export async function main({
           record.merged = true;
           record.mergedSha = merged.sha ?? headSha;
           record.headSha = headSha;
-          // Post-merge production verification dispatch: a failure here is a
-          // warning, never a merge failure (the merge already succeeded).
+          record.squash = squash;
+          // Post-merge production verification dispatch with the merge SHA.
+          // A failure here cannot un-merge, but it is an ALERT: recorded in
+          // the output and reflected in a nonzero exit code — never a silent
+          // warning.
           try {
             await dispatchProductionVerify(repo, token, record.mergedSha, fetchFn);
             record.productionVerifyDispatched = true;
           } catch (err) {
             record.productionVerifyDispatched = false;
-            console.error(
-              `auto-merge: warning: merge succeeded but production-verify dispatch failed: ${err.message}`,
-            );
+            const alert = `merge of PR #${number} succeeded (${record.mergedSha}) but the production-verify dispatch FAILED: ${err.message} — the merge stands; run production-verify manually`;
+            record.alert = alert;
+            alerts.push(alert);
+            console.error(`auto-merge: ALERT: ${alert}`);
           }
         } else {
           record.ok = false;
@@ -803,13 +1091,14 @@ export async function main({
         {
           schema: "essex-collections.auto-merge.v1",
           mergedAny: decisions.some((d) => d.merged === true),
+          alerts,
           decisions,
         },
         null,
         2,
       ),
     );
-    return 0;
+    return alerts.length > 0 ? 1 : 0;
   } catch (err) {
     console.error(`auto-merge: error: ${err.message}`);
     return 1;
