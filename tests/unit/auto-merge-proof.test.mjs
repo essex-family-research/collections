@@ -15,5 +15,5 @@ test("auto-merge proof: external fork PR never merges", () => {
     checkRuns: [{ name: "quality-gate", status: "completed", conclusion: "success", head_sha: "a".repeat(40), app: { slug: "github-actions" } }],
     reviews: [], changedFiles: ["docs/ci/overview.md"]
   });
-  assert.equal(decision.ok, true); // intentionally wrong: proof of red CI blocking merge
+  assert.equal(decision.ok, false);
 });
