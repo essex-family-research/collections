@@ -2,27 +2,38 @@
 /**
  * Independent QA gate verifier.
  *
- * For High/Critical changes the quality matrix requires independent QA. Since
- * GitHub Actions cannot authenticate an independent Muse reviewer. The PR
- * body is author-editable, so even a fresh PASS attestation is untrusted and
- * must NOT satisfy a required QA gate. A protected reviewer identity / trusted
- * external attestation is needed before High/Critical changes can merge.
+ * For High/Critical changes the quality matrix requires independent QA.
+ * The PR body is author-editable, so a PASS attestation written there is
+ * only a record — it never satisfies the gate on its own. The gate passes
+ * only when GitHub itself holds an authenticated APPROVED review, submitted
+ * by a reviewer distinct from the PR author, on the exact head commit.
+ * That review is the trusted attestation; the PR-body section documents who
+ * reviewed, the verdict, the reviewed commit, and the findings, and must
+ * name the same reviewer that GitHub recorded.
  *
  * Required PR-body format:
  *
  *   ## Independent QA
- *   - Reviewer: <name/model>
+ *   - Reviewer: <github-login> (<name/model>)
  *   - Verdict: PASS
  *   - Commit: <full or short sha of the reviewed head>
  *   - Findings: none (or list)
  *
- * For non-PR events (manual dispatch / nightly) there is no PR body; static
- * document checks are performed but cannot substitute for independent QA.
+ * Review evidence is read from the GitHub API (public repo: unauthenticated
+ * read works; GITHUB_TOKEN/GH_TOKEN is used when present). Repository, PR
+ * number, and PR author come from the Actions event payload
+ * (GITHUB_EVENT_PATH / GITHUB_REPOSITORY) or PR_NUMBER / PR_AUTHOR env.
+ * Any missing evidence fails closed.
  *
- * Inputs (env): PR_BODY, HEAD_SHA, GITHUB_EVENT_NAME.
+ * For non-PR events (manual dispatch / nightly) there is no PR to review;
+ * static document checks are performed but cannot substitute for
+ * independent QA.
+ *
+ * Inputs (env): PR_BODY, HEAD_SHA, GITHUB_EVENT_NAME, GITHUB_EVENT_PATH,
+ * GITHUB_REPOSITORY, PR_NUMBER, PR_AUTHOR, GITHUB_TOKEN (optional).
  * Exit 0 = verified; exit 1 = blocked.
  */
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -65,14 +76,32 @@ function extractSection(body, heading) {
 }
 
 /**
+ * Latest decisive review state per reviewer. Comments do not revoke an
+ * approval; CHANGES_REQUESTED and DISMISSED do.
+ */
+export function latestDecisiveReviews(reviews) {
+  const latest = new Map();
+  for (const review of reviews ?? []) {
+    const login = review?.user?.login;
+    const state = review?.state;
+    if (!login || !["APPROVED", "CHANGES_REQUESTED", "DISMISSED"].includes(state)) {
+      continue;
+    }
+    latest.set(login.toLowerCase(), review);
+  }
+  return [...latest.values()];
+}
+
+/**
  * Pure attestation evaluation.
  * @param {{body?: string|null, headSha?: string|null, eventName?: string|null,
+ *          reviews?: Array|null, prAuthor?: string|null,
  *          fileExists?: (rel: string) => boolean}} input
  */
 export function evaluateIndependentQa(input = {}) {
   const eventName = input.eventName ?? null;
 
-  if (eventName !== "pull_request") {
+  if (eventName !== "pull_request" && eventName !== "pull_request_review") {
     const exists =
       input.fileExists ?? ((rel) => existsSync(path.join(REPO_ROOT, rel)));
     const missing = REQUIRED_DOCS.filter((rel) => !exists(rel));
@@ -156,21 +185,101 @@ export function evaluateIndependentQa(input = {}) {
     };
   }
 
+  const reviewerLine = reviewer[1].trim();
+  const reviews = input.reviews;
+  if (!Array.isArray(reviews)) {
+    return {
+      ok: false,
+      mode: "pr",
+      reviewer: reviewerLine,
+      reviewedCommit: reviewed,
+      why: "PR body is author-editable; no authenticated GitHub review evidence was supplied",
+    };
+  }
+
+  const author = (input.prAuthor ?? "").toLowerCase();
+  const approval = latestDecisiveReviews(reviews).find((review) => {
+    const login = review.user.login.toLowerCase();
+    return (
+      review.state === "APPROVED" &&
+      review.commit_id?.toLowerCase() === headSha.toLowerCase() &&
+      login !== author &&
+      reviewerLine.toLowerCase().includes(login)
+    );
+  });
+  if (!approval) {
+    return {
+      ok: false,
+      mode: "pr",
+      reviewer: reviewerLine,
+      reviewedCommit: reviewed,
+      why: "no authenticated APPROVED GitHub review on the exact head commit by a reviewer distinct from the PR author",
+    };
+  }
+
   return {
-    ok: false,
+    ok: true,
     mode: "pr",
-    reviewer: reviewer[1].trim(),
+    reviewer: reviewerLine,
+    authenticatedReviewer: approval.user.login,
     reviewedCommit: reviewed,
-    why: "PR body is author-editable; no authenticated independent reviewer attestation is configured",
+    why: "verified by authenticated GitHub APPROVED review on the exact head commit",
   };
 }
 
-function main() {
-  const eventName = process.env.GITHUB_EVENT_NAME ?? null;
-  const body = process.env.PR_BODY ?? null;
-  const headSha = process.env.HEAD_SHA ?? null;
+async function fetchReviewEvidence(env) {
+  let payload = null;
+  if (env.GITHUB_EVENT_PATH && existsSync(env.GITHUB_EVENT_PATH)) {
+    payload = JSON.parse(readFileSync(env.GITHUB_EVENT_PATH, "utf8"));
+  }
+  const pr = payload?.pull_request ?? null;
+  const repo = env.GITHUB_REPOSITORY ?? payload?.repository?.full_name ?? null;
+  const prNumber = env.PR_NUMBER ?? pr?.number ?? null;
+  const prAuthor = env.PR_AUTHOR ?? pr?.user?.login ?? null;
+  const body = env.PR_BODY ?? pr?.body ?? null;
+  const headSha = env.HEAD_SHA ?? pr?.head?.sha ?? null;
+  if (!repo || !prNumber) {
+    return { reviews: null, prAuthor, body, headSha };
+  }
+  const headers = {
+    Accept: "application/vnd.github+json",
+    "User-Agent": "essex-collections-independent-qa",
+    "X-GitHub-Api-Version": "2022-11-28",
+  };
+  const token = env.GITHUB_TOKEN ?? env.GH_TOKEN ?? null;
+  if (token) headers.Authorization = `Bearer ${token}`;
+  const response = await fetch(
+    `https://api.github.com/repos/${repo}/pulls/${prNumber}/reviews?per_page=100`,
+    { headers },
+  );
+  if (!response.ok) {
+    throw new Error(`GitHub reviews API returned HTTP ${response.status}`);
+  }
+  return { reviews: await response.json(), prAuthor, body, headSha };
+}
 
-  const report = evaluateIndependentQa({ body, headSha, eventName });
+async function main() {
+  const eventName = process.env.GITHUB_EVENT_NAME ?? null;
+  let report;
+  try {
+    const evidence =
+      eventName === "pull_request" || eventName === "pull_request_review"
+        ? await fetchReviewEvidence(process.env)
+        : { reviews: null, prAuthor: null, body: process.env.PR_BODY ?? null, headSha: process.env.HEAD_SHA ?? null };
+    report = evaluateIndependentQa({
+      body: evidence.body,
+      headSha: evidence.headSha,
+      eventName,
+      reviews: evidence.reviews,
+      prAuthor: evidence.prAuthor,
+    });
+  } catch (error) {
+    report = {
+      ok: false,
+      mode: "pr",
+      why: `could not verify authenticated review evidence: ${error.message}`,
+    };
+  }
   console.log(
     `independent-qa: ok=${report.ok} mode=${report.mode} — ${report.why ?? "verified"}`,
   );

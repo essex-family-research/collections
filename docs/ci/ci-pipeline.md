@@ -13,4 +13,4 @@ The aggregator distinguishes Passed, Failed, Not Required, Skipped Unexpectedly,
 
 Actions are pinned to immutable commit SHAs. PR CI has read-only repository permissions and never deploys Production or receives Production credentials.
 
-The required-check contract is currently checked by the Muse merge guard only, not server-enforced: the private repository's current GitHub plan does not expose branch protection, rulesets, or native Auto-Merge. High/Critical PR independent QA fails closed because PR text is not a trusted attestation. See [GitHub settings](github-settings.md).
+The required-check contract is currently checked by the Muse merge guard only, not server-enforced: server enforcement is configured in GitHub settings (see below), not by this workflow. High/Critical PR independent QA requires an authenticated GitHub APPROVED review on the exact head commit by a reviewer distinct from the PR author; the PR-body attestation section documents the review but is never trusted on its own, and missing review evidence fails closed. See [GitHub settings](github-settings.md).

@@ -195,3 +195,67 @@ test("CLI blocks self-attested PR body", () => {
   });
   assert.notEqual(run.status, 0, run.stdout + run.stderr);
 });
+
+const approval = (overrides = {}) => ({
+  user: { login: "qa-agent", type: "User" },
+  state: "APPROVED",
+  commit_id: HEAD,
+  ...overrides,
+});
+
+test("authenticated APPROVED review on exact head satisfies independent QA", () => {
+  const report = evaluateIndependentQa({
+    body: body(),
+    headSha: HEAD,
+    eventName: "pull_request",
+    reviews: [approval()],
+    prAuthor: "pr-author",
+  });
+  assert.equal(report.ok, true);
+  assert.equal(report.authenticatedReviewer, "qa-agent");
+});
+
+test("approval on a stale commit does not satisfy independent QA", () => {
+  const report = evaluateIndependentQa({
+    body: body(),
+    headSha: HEAD,
+    eventName: "pull_request",
+    reviews: [approval({ commit_id: "0000000111111111111111111111111111111111" })],
+    prAuthor: "pr-author",
+  });
+  assert.equal(report.ok, false);
+  assert.match(report.why, /no authenticated APPROVED/);
+});
+
+test("PR author cannot be the independent reviewer", () => {
+  const report = evaluateIndependentQa({
+    body: body({ reviewer: "pr-author" }),
+    headSha: HEAD,
+    eventName: "pull_request",
+    reviews: [approval({ user: { login: "pr-author", type: "User" } })],
+    prAuthor: "pr-author",
+  });
+  assert.equal(report.ok, false);
+});
+
+test("later CHANGES_REQUESTED revokes an earlier approval", () => {
+  const report = evaluateIndependentQa({
+    body: body(),
+    headSha: HEAD,
+    eventName: "pull_request",
+    reviews: [approval(), approval({ state: "CHANGES_REQUESTED" })],
+    prAuthor: "pr-author",
+  });
+  assert.equal(report.ok, false);
+});
+
+test("approval by a reviewer not named in the attestation does not pass", () => {
+  const report = evaluateIndependentQa({
+    body: body(),
+    headSha: HEAD,
+    eventName: "pull_request",
+    reviews: [approval({ user: { login: "someone-else", type: "User" } })],
+    prAuthor: "pr-author",
+  });
+  assert.equal(report.ok, false);
+});
