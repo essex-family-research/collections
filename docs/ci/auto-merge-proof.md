@@ -1,0 +1,13 @@
+# Auto-merge proof (2026-12-28/29)
+
+- PR #1 bootstrap merged to main at 1c7f846 after CI green (run 52470110299)
+  and DeepSeek independent QA PASS on exact head c90434f.
+- PR #2 red-CI proof: intentionally failing test, CI failure, merge attempt
+  rejected by ruleset (required quality-gate failing). Fix push reran CI.
+- PR #2 also proved GitHub blocks the App bot approving its own PR
+  (422 "Can not approve your own pull request"), so code PRs authored by
+  michael-ai-agent[bot] need a distinct QA identity (second GitHub App)
+  before QA-required auto-merge can complete. PR #2 closed unmerged; its
+  test will land with that identity in place.
+- This docs PR proves the workflow_run auto-merge path for a low-risk
+  trusted-author same-repo PR with green quality-gate.
