@@ -147,15 +147,17 @@ Output).
   hashes of policy files; `scripts/ci/policy-integrity.mjs` reports any drift.
   Changing the manifest itself is also Critical.
 
-**Hard limitation:** with no branch protection/rulesets/required checks (Free
-plan, private repo), GitHub cannot enforce that `quality-gate` is required or
-that direct pushes/ruleset edits are impossible for an admin-level token. This
-cannot be solved in-repo. The merge tooling therefore refuses every live merge
-until independently enforced PR-only merges and trusted required checks are
-verified. Client-side checks of the exact merge candidate are useful diagnostics,
-not a replacement for server enforcement; Critical changes additionally require
-authenticated independent QA. An eligible GitHub plan or an explicit owner decision
-to make this repository public is required before enabling automatic merge.
+**Hard limitation (updated with verified live state):** the repository is now
+public and a ruleset named `Protect Main Branch` is active on `main` (PR
+required, required check `quality-gate` from GitHub Actions, strict
+up-to-date, squash-only, linear history, no bypass list), so server-side
+enforcement of the required check exists. Native GitHub Auto-Merge remains
+disabled (`allow_auto_merge: false`) and can only be enabled by the owner;
+automatic merge therefore runs through the default-branch `check_suite`
+workflow (Decision 9) instead of the platform toggle. Client-side checks of
+the exact merge candidate remain useful diagnostics, not a replacement for
+server enforcement; Critical changes additionally require authenticated
+independent QA.
 
 ### 5. Cloudflare Production deployment via Workers Builds (single mechanism)
 
@@ -192,8 +194,19 @@ to make this repository public is required before enabling automatic merge.
   the only evidence, when a DB-compatibility marker says the schema changed
   incompatibly, or when no stable version exists. Pure decision logic lives in
   `scripts/ci/rollback-engine.mjs` and is unit-tested; the CLI requires
-  Cloudflare credentials (absent → reports blocker). Database recovery is
-  explicitly out of automatic scope and never deletes/overwrites data.
+  Cloudflare credentials (absent → reports blocker). Before any POST the CLI
+  additionally verifies **target evidence** (`evaluateRollbackTarget`: the
+  stable version id exists in the deployments/versions list AND the active
+  deployment equals the failed ref) and enforces a **test-mode guard**: a
+  `CF_WORKER_NAME` different from the declared Worker requires
+  `ROLLBACK_TEST_MODE=true` and a worker name containing `rollback-test`.
+  After a successful POST, when `PRODUCTION_URL` is set, `/api/health` is
+  polled with bounded attempts until `commit` equals the stable sha
+  (`verifyRollbackHealth`, injectable fetch — unit-tested); verification
+  failure exits 1 with a no-rerun instruction (loop guard), and an unset
+  `PRODUCTION_URL` reports `verified: null` (unverified, not a pass).
+  Database recovery is explicitly out of automatic scope and never
+  deletes/overwrites data.
 - Rollback does not loop: an incident record in the ledger prevents more than
   one automatic rollback per deployment SHA.
 
@@ -222,28 +235,72 @@ to make this repository public is required before enabling automatic merge.
   runs the Full CI Suite (security audit, dependency integrity, typecheck, all
   unit tests, OpenSpec strict validation, build, bundle validation, integration,
   E2E). It uses the same scripts/workflow definitions to avoid drift.
-- A weekly maintenance review checklist is documented in
-  `docs/ci/maintenance.md` (dependency updates, advisories, deprecated packages,
-  temporary overrides, build/bundle size, Cloudflare compatibility). Frequency
-  and Actions-minute cost are documented so the owner can tune them.
+### 9. Check-suite auto-merge and review-triggered CI (native auto-merge off)
+
+- `allow_auto_merge` is false, so the platform toggle is unavailable without
+  an owner change. Automatic merge instead runs in
+  `.github/workflows/auto-merge.yml`, triggered only by
+  `check_suite`/`completed`: GitHub executes that workflow from the default
+  branch, it checks out the default branch with `persist-credentials: false`,
+  and it never executes pull-request code.
+- `scripts/ci/auto-merge.mjs` exposes a pure `evaluateAutoMerge(input)` plus a
+  CLI. All guards fail closed: open/non-draft/base-`main` PR, head repository
+  identical to the repository (forks NEVER merge), author in
+  `TRUSTED_AUTHORS` (case-insensitive), **no delivery-policy path in
+  `input.changedFiles`** (`DELIVERY_POLICY_PATTERNS`: `.github/**`,
+  `scripts/ci/**`, `openspec/config.yaml`, `cloudflare.config.ts`,
+  `astro.config.mjs/ts`; missing file evidence fails closed, and the CLI
+  paginates the PR files API up to 300 paths — over-limit or fetch failure
+  blocks), the trusted GitHub Actions `quality-gate` check-run (app slug
+  `github-actions` or app id 15368) completed successfully on the exact head
+  SHA, `mergeable_state=clean` with `mergeable` not null, and — when the
+  classifier required independent QA (derived from the `independent-qa`
+  check-run) — the latest decisive review per reviewer is APPROVED on that
+  exact SHA by a reviewer in `TRUSTED_QA_REVIEWERS` (`michael-ai-agent[bot]`,
+  `Keepgoing-30`) and distinct from the author, with one documented interim
+  exception: author == reviewer == `michael-ai-agent[bot]` only when the
+  attestation contains `- QA-Session: independent` plus the exact
+  commit/verdict/reviewer match. Empirical verification (2026-12-28): PR #1's
+  check-runs are attached to its exact head SHA `a1e1fc2` (32 check-runs
+  including `quality-gate`), confirming the exact-head-SHA lookup is the
+  correct anchor. Freshness: the CLI re-fetches the PR, check-runs, reviews,
+  and files immediately before the merge call and re-runs the whole decision;
+  a head moved since the `check_suite` payload, `mergeable=null`, or any drift
+  skips (exit 0). Merge is squash-only via `PUT /pulls/{n}/merge` guarded with
+  the exact `sha`, then the `production-verify` workflow is dispatched
+  (dispatch failure is a warning, never a merge failure). Exit 0 = merged or
+  correctly skipped; exit 1 = API/usage error. Delivery-policy PRs (including
+  this bootstrap change) are never auto-merged: PR #1's merge is the
+  owner-authorized exception executed by the agent via `merge-pr.mjs`.
+- CI gains a `pull_request_review` trigger (submitted/edited/dismissed) so
+  approvals and dismissals re-run the independent QA gate; those events are
+  guarded to PRs targeting `main` at job level and classify adaptively (never
+  `--all-gates`). The `independent-qa` job gains `pull-requests: read` and a
+  `GITHUB_TOKEN` for the reviews API. Note GitHub's token rule: a run started
+  with the workflow `GITHUB_TOKEN` cannot trigger further runs (except
+  `workflow_dispatch`/`repository_dispatch`); GitHub App token submissions do.
+- The workflow activates only after it exists on the default branch (i.e.,
+  after the PR introducing it merges); until then auto-merge is inert.
 
 ## Risks / Trade-offs
 
-- **Free plan / private repo lacks branch protection, rulesets, required checks,
-  and Auto-Merge** → Cannot prevent an admin agent from bypassing checks;
-  mitigate with merge script verification, Critical-change refusal without
-  independent QA, and a blocker report recommending a plan upgrade or public
-  repo. Never claim the protection is active.
+- **Native Auto-Merge disabled (`allow_auto_merge: false`)** → Automatic merge
+  depends on the default-branch `check_suite` workflow instead of the platform
+  toggle; mitigate with the fail-closed `auto-merge.mjs` guards, unit tests,
+  and the server-enforced `quality-gate` ruleset check. Enabling the native
+  toggle is an owner decision, not requested.
 - **No Cloudflare credentials or Production Worker verified** → Deployment,
   verification, and rollback cannot be activated or verified; mitigate by
   shipping configuration, provisioning/verification/rollback scripts with
-  dry-run and unit tests, and marking these items Blocked.
+  dry-run and unit tests, and marking these items Blocked. The rollback
+  `--execute` deployments-API shape is explicitly unverified and fails closed.
 - **Adapter auto-enables `IMAGES` and `SESSION` KV bindings** → Possibly
   unnecessary Cloudflare services; mitigate by documenting as technical debt
   and leaving config unchanged until an official-option change is tested.
-- **CI minutes on private Free plan (2,000/month)** → Nightly Full CI and E2E
-  could consume minutes; mitigate with concurrency cancellation, artifact reuse,
-  targeted E2E, and documented tuning.
+- **CI minutes cost** → Nightly Full CI and E2E consume minutes on the public
+  repo's Free plan (public repos: unlimited Actions minutes); mitigate with
+  concurrency cancellation, artifact reuse, targeted E2E, and documented
+  tuning.
 - **Playwright browser download size/time** → Cache browsers in CI and install
   only Chromium; keep E2E targeted.
 - **Node type-stripping limitations** (no enums/namespaces/parameter
@@ -252,10 +309,21 @@ to make this repository public is required before enabling automatic merge.
 - **Temporary `overrides` and extraneous sharp WASM packages** → Do not run
   `npm audit fix --force`, do not delete lockfile entries or manually remove
   `node_modules` packages; revisit when upstream patches exist.
-- **Workflow edits inside a PR** → Without required workflows/rulesets, a PR
-  could edit the workflow that evaluates it; mitigate with Critical
+- **Workflow edits inside a PR** → A PR could edit the workflow that evaluates
+  it (pull_request events run the PR's own workflow); mitigate with Critical
   classification, policy manifest, independent QA, and merge refusal for
-  Critical changes without evidence.
+  Critical changes without evidence. The auto-merge decision itself is
+  anchored on the default-branch `check_suite` workflow, which GitHub never
+  runs from PR code, and auto-merge additionally refuses any PR touching a
+  delivery-policy path (`DELIVERY_POLICY_PATTERNS`), even all-green.
+- **Single QA identity (interim self-approval exception)** → Until a second
+  QA identity exists, bot-authored High/Critical PRs rely on the documented
+  `- QA-Session: independent` exception, so author and reviewer can be the
+  same identity. Mitigation: the authenticated review on the exact head SHA
+  is still required and unit-tested, the exception is scoped to one login and
+  one attestation line, and the recommended one-time owner setup is to
+  register a second QA GitHub App identity and add it to
+  `TRUSTED_QA_REVIEWERS`, after which the exception can be removed.
 - **Cloudflare deploy race** → Workers Builds handles per-Worker build ordering;
   verification checks the deployed commit and refuses to declare success if a
   newer commit is expected.

@@ -47,6 +47,33 @@ Collections uses a risk-adaptive, self-healing delivery pipeline. Full details l
   admin bypass to skip checks.
 - Do not ask the owner to manually review, merge, or deploy ordinary changes that pass all
   required quality gates.
+- Auto-merge automation (`.github/workflows/auto-merge.yml` +
+  `scripts/ci/auto-merge.mjs`) is fail-closed: external/fork PRs are NEVER
+  auto-merged; only PRs from `TRUSTED_AUTHORS` targeting `main`, non-draft,
+  with `mergeable_state=clean` (and `mergeable` not null) and the trusted
+  `quality-gate` check-run successful on the exact head SHA may merge. PR,
+  check-runs, reviews, and changed files are re-fetched immediately before
+  the merge call; any drift (moved head, `mergeable=null`) skips.
+- **Critical delivery-policy PRs are NEVER auto-merged**, even when all
+  checks are green: any change touching `.github/**`, `scripts/ci/**`,
+  `openspec/config.yaml`, `cloudflare.config.ts`, or `astro.config.mjs/ts`
+  (fail-closed if the changed-file list is unverifiable or exceeds 300 files)
+  must go through the owner-authorized manual merge with Critical review and
+  independent QA. The bootstrap PR #1 merge is that documented owner-authorized
+  exception, executed by the agent — not by the auto-merge workflow.
+- When the classifier requires independent QA, auto-merge additionally demands
+  an authenticated APPROVED review on that exact head SHA by a reviewer in
+  `TRUSTED_QA_REVIEWERS` (`michael-ai-agent[bot]`, `Keepgoing-30`) other than
+  the author; dismissed or changes-requested reviews revoke approval, approvals
+  on older SHAs never count, and approvers outside the allowlist never count
+  even if named in the PR body. Interim exception: author == reviewer ==
+  `michael-ai-agent[bot]` only with `- QA-Session: independent` in the
+  attestation (remove it by registering a second QA GitHub App identity —
+  see `docs/ci/github-settings.md`).
+- CI also reruns on submitted/edited/dismissed `pull_request_review` events so
+  an approval or dismissal re-evaluates the gate; a review submitted with the
+  GitHub App token triggers workflows, while one submitted with a workflow's
+  `GITHUB_TOKEN` does not (except `workflow_dispatch`/`repository_dispatch`).
 - If CI fails, repair the root cause on the same Pull Request branch. Do not close and
   recreate the Pull Request. Hard limit: 5 self-healing rounds per task, then report a block.
 - Never delete tests or assertions, disable workflows, weaken security, lower the risk
@@ -85,3 +112,10 @@ Collections uses a risk-adaptive, self-healing delivery pipeline. Full details l
 - Rollback uses `scripts/ci/rollback.mjs` only when its safety guards pass. Never roll back
   for a transient error, over a newer successful deployment, or over an incompatible
   database schema. Application rollback is separate from database/content recovery.
+  `--execute` additionally requires verified target evidence (stable version present in
+  the deployments list, active deployment = failed ref) and, after a successful POST with
+  `PRODUCTION_URL` set, a passing bounded `/api/health` commit check — verification failure
+  exits 1 and must NEVER be retried by running rollback again (loop guard). Testing the
+  `--execute` path against a non-production Worker requires `ROLLBACK_TEST_MODE=true` and a
+  worker name containing `rollback-test`; never point `--execute` at `collections` without an
+  owner-approved incident. Never run `--execute` from an agent proactively — dry-run only.

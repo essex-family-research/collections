@@ -17,7 +17,7 @@
 ## 3. Risk Classification Engine
 
 - [x] 3.1 Implement deterministic risk rules and the adaptive gate matrix in `scripts/ci/risk-engine.mjs` with unit tests covering Low/Medium/High/Critical and unknown-scope defaults; verify `npm run test:unit` passes
-- [ ] 3.2 Implement the git-diff classifier CLI `scripts/ci/classify-risk.mjs` (base/head, file fixtures, AI escalation-only override, JSON output, fail-closed exit); verify fixture tests and a real `main...HEAD` run pass
+- [x] 3.2 Implement the git-diff classifier CLI `scripts/ci/classify-risk.mjs` (base/head, file fixtures, AI escalation-only override, JSON output, fail-closed exit); verify fixture tests and a real `main...HEAD` run pass
 - [x] 3.3 Document rules, matrix, and tamper handling in `docs/ci/risk-classification.md` and verify the documented examples match unit tests
 
 ## 4. Adaptive CI and Quality Gate Aggregator
@@ -32,7 +32,7 @@
 
 - [x] 5.1 Implement `scripts/ci/task-ledger.mjs` with atomic writes and unit tests; verify `npm run test:unit` passes and `.muse/task-ledger.json` is gitignored
 - [x] 5.2 Implement `scripts/ci/wait-for-checks.mjs` and `scripts/ci/collect-failure.mjs` with unit tests for status classification and bounded polling; verify `npm run test:unit` passes
-- [ ] 5.3 Implement `scripts/ci/merge-pr.mjs` with exact-commit, up-to-date-base, conflict, `quality-gate`, and Critical-evidence guards plus dry-run; verify guard unit tests pass
+- [x] 5.3 Implement `scripts/ci/merge-pr.mjs` with exact-commit, up-to-date-base, conflict, `quality-gate`, and Critical-evidence guards plus dry-run; verify guard unit tests pass
 - [x] 5.4 Define the five-round self-healing runbook and evidence rules in `docs/ci/self-healing.md`; verify it matches the retry limit enforced by scripts
 - [x] 5.5 Document one-PR-per-task lifecycle, ledger fields, and resumability in `docs/ci/autonomous-workflow.md` and verify it matches implemented scripts
 
@@ -44,16 +44,16 @@
 ## 7. Cloudflare Production Auto-Deployment
 
 - [x] 7.1 Add `version` and `commit` fields to `/api/health` from build-time environment without secrets; verify build + local preview response contains them and unit/E2E checks pass
-- [ ] 7.2 Implement `scripts/ci/configure-cloudflare-builds.mjs` (dry-run first) for Workers Builds repository/build/deploy settings using `cf`; verify `--dry-run` output and missing-credential handling
+- [x] 7.2 Implement `scripts/ci/configure-cloudflare-builds.mjs` (dry-run first) for Workers Builds repository/build/deploy settings using `cf`; verify `--dry-run` output and missing-credential handling
 - [x] 7.3 Implement `scripts/ci/verify-production.mjs` with bounded retries, timeouts, service/commit verification and non-destructive smoke checks, plus unit tests; verify `npm run test:unit` passes
 - [x] 7.4 Document Workers Builds setup, build/deploy commands, required permissions/secrets, and activation blockers in `docs/ci/cloudflare-deployment.md`; verify documented commands match project scripts
 
 ## 8. Post-Deployment Recovery and Rollback
 
 - [x] 8.1 Implement rollback decision logic in `scripts/ci/rollback-engine.mjs` with tests for transient failure, newer successful deployment, DB incompatibility, missing stable version, and no-loop guards; verify `npm run test:unit` passes
-- [ ] 8.2 Implement guarded rollback CLI `scripts/ci/rollback.mjs` using `cf workers versions/deployments` with dry-run and blocked-without-credentials behavior; verify help/dry-run execution
-- [x] 8.3 Add guarded `production-verify` workflow (`workflow_dispatch` plus `push` gated on `vars.PRODUCTION_URL`) and verify YAML parses and it stays inactive without the variable
-- [x] 8.4 Document rollback procedures, safety distinctions, and incident recovery in `docs/ci/rollback.md`; verify it matches `rollback-engine` tests
+- [x] 8.2 Implement guarded rollback CLI `scripts/ci/rollback.mjs` using `cf workers versions/deployments` with dry-run and blocked-without-credentials behavior; verify help/dry-run execution (plus the fail-closed `--execute` path — see 11.4)
+- [x] 8.3 Add guarded `production-verify` workflow (`workflow_dispatch` with optional `commit` input plus `push`) that fails closed with an explicit blocker when `vars.PRODUCTION_URL` is absent; verify YAML parses
+- [x] 8.4 Document rollback procedures, safety distinctions, the guarded `--execute` path (API shape marked unverified), and incident recovery in `docs/ci/rollback.md`; verify it matches `rollback-engine` and `rollback-execute` tests
 
 ## 9. Scheduled Maintenance
 
@@ -62,11 +62,31 @@
 
 ## 10. Final Verification, Independent QA, and Delivery
 
-- [ ] 10.1 Run the complete local suite (typecheck, unit, OpenSpec strict, build, bundle dry-run, E2E) and verify all pass
+- [ ] 10.1 Run the complete local suite (typecheck, unit, OpenSpec strict, build, bundle dry-run, E2E) and verify all pass (E2E pending in this round)
 - [ ] 10.2 Run independent QA review of the final diff and security boundaries, fix confirmed issues, and rerun affected gates
 - [x] 10.3 Update `README.md`, `AGENTS.md`, and `docs/ci/overview.md` with architecture, permissions, limitations, and troubleshooting; verify links/commands
 - [ ] 10.4 Commit on a feature branch, push, open one Pull Request with risk/gates/evidence, monitor CI, self-heal within limits, and merge only if required checks pass for the exact commit (otherwise report blocker)
 - [ ] 10.5 Record the task in the ledger and produce the final report with verified/unverified/blocked status
+
+## 11. Check-suite auto-merge, review-triggered CI, and guarded live rollback
+
+- [x] 11.1 Add the `pull_request_review` (submitted/edited/dismissed) trigger to `.github/workflows/ci.yml` with a job-level main-base guard on `classify`, the combined `always()` guard on `quality-gate`, adaptive classify (never `--all-gates` for review events), and `pull-requests: read` + `GITHUB_TOKEN` for the independent-QA job; verify YAML parses
+- [x] 11.2 Implement fail-closed `scripts/ci/auto-merge.mjs` (`TRUSTED_AUTHORS`, pure `evaluateAutoMerge`, CLI with squash merge guarded by exact SHA and production-verify dispatch) and `.github/workflows/auto-merge.yml` (`check_suite` only, default-branch workflow, no PR-code checkout); verify unit tests cover external fork, untrusted author, red/pending/untrusted quality-gate, stale/dismissed/self QA approval, draft, non-main base, and the all-green merge case
+- [x] 11.3 Add the `workflow_dispatch` `commit` input and a fail-closed `PRODUCTION_URL` blocker message to `.github/workflows/production-verify.yml`; verify YAML parses and `verify-production.mjs` already covers health + homepage smoke with bounded retries
+- [x] 11.4 Extend `scripts/ci/rollback.mjs` with a guarded `--execute` path (credentials + explicit inputs + verified deployments-list ordering + decision-engine guards; dry-run default; deployments API shape marked UNVERIFIED) and unit tests for the new pure functions; verify `--readiness`, `--dry-run`, and `--help` still behave as documented
+- [x] 11.5 Update `docs/ci/github-settings.md`, `docs/ci/cloudflare-deployment.md`, `docs/ci/autonomous-workflow.md`, `docs/ci/overview.md`, `docs/ci/ci-pipeline.md`, `AGENTS.md`, and this change's proposal/design/specs with verified live state and the new chain
+- [ ] 11.6 Observe one live `check_suite` auto-merge and one live review-triggered CI rerun after this change merges to `main` (both workflows activate only from the default branch)
+- [ ] 11.7 Owner one-time setup remains blocked: Production Worker `collections` + Cloudflare Workers Builds connection + `PRODUCTION_URL` (native auto-merge toggle optional and not requested)
+
+## 12. Round-2 hardening (cross-review fixes)
+
+- [x] 12.1 Delivery-policy auto-merge block: `DELIVERY_POLICY_PATTERNS`/`isDeliveryPolicyPath()` + `changedFiles` guard in `evaluateAutoMerge` (fail-closed when evidence missing), CLI paginated PR-files fetch (≤300, fail-closed), tests for workflow-touching blocked all-green, `scripts/ci` blocked, docs/src allowed; documented the bootstrap PR #1 merge as the owner-authorized manual exception
+- [x] 12.2 Trusted QA reviewer allowlist: `TRUSTED_QA_REVIEWERS` exported from `independent-qa.mjs`, enforced in both `evaluateIndependentQa` and `evaluateAutoMerge` (defense in depth), documented interim self-approval exception (`- QA-Session: independent`, bot only) + tests for random approver/bot↔human approvals/self-approval with and without the line; residual risk and second-QA-App recommendation documented in `docs/ci/github-settings.md`
+- [x] 12.3 Auto-merge CLI freshness: `gatherEvidence` re-fetches PR, check-runs, reviews, and files immediately before the merge call and re-decides; head-moved-since-`check_suite` and `mergeable=null` block as exit-0 skips; exact-head-SHA check lookup kept and its empirical verification (PR #1 head `a1e1fc2`, 32 check-runs incl `quality-gate`) documented
+- [x] 12.4 Rollback execute hardening: `evaluateRollbackTarget` (stable version in evidence + active deployment = failed ref) required before POST, post-POST bounded `/api/health` poll via `verifyRollbackHealth` (injectable fetch; failure = exit 1, never re-run rollback; unset `PRODUCTION_URL` = reported unverified), test-mode guard (`ROLLBACK_TEST_MODE=true` + worker name containing `rollback-test`) — all unit-tested; dry-run stays the default and `--execute` was never run live
+- [x] 12.5 `verify-production.mjs` full-flow unit tests added (health commit match + homepage 200 smoke + fail-closed `PRODUCTION_URL` message); script already implemented both checks
+- [x] 12.6 Docs/OpenSpec/AGENTS/policy-manifest updated for 12.1–12.5 with implemented-vs-verified honesty; policy manifest regenerated (`policy-integrity --update`)
+- [ ] 12.7 Owner one-time setup to remove the interim QA exception: register a second QA GitHub App identity and add it to `TRUSTED_QA_REVIEWERS`
 
 ## Workflow follow-up
 

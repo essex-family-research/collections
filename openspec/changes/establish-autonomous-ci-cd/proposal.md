@@ -39,13 +39,23 @@ security, and must fail closed when the scope of a change is unknown.
   compatibility checks.
 - Add a durable **task ledger** and operational documentation (architecture,
   rules, matrix, permissions, secrets, limitations, troubleshooting).
+- Harden autonomous merge and recovery: auto-merge **never merges
+  delivery-policy PRs** (`.github/**`, `scripts/ci/**`, deploy/config files —
+  even all-green, with fail-closed changed-file evidence), requires the
+  `TRUSTED_QA_REVIEWERS` allowlist for QA approvals (one documented interim
+  self-approval exception for the QA bot), and re-fetches all evidence
+  immediately before merging. Rollback `--execute` verifies its target in the
+  deployments evidence, supports a `rollback-test`-only test mode, and polls
+  `/api/health` after execution without ever looping a second rollback.
 - Add a **nightly Full CI** and a weekly maintenance review checklist.
-- Record known platform constraints as blockers: the GitHub organization is on
-  the Free plan with a private repository, so server-side branch protection,
-  rulesets, required status checks, and GitHub Auto-Merge are unavailable; no
-  Cloudflare credentials or Workers Builds connection exist in the repository
-  yet. The system must not claim those protections are active until they are
-  provisioned.
+- Record known platform constraints as blockers and verified live state: the
+  repository is now public with a `Protect Main Branch` ruleset enforcing PR
+  required, the `quality-gate` check, strict up-to-date, squash-only, linear
+  history, and no bypass; native GitHub Auto-Merge stays disabled
+  (`allow_auto_merge: false`) so automatic merge runs through a default-branch
+  `check_suite` workflow; no Cloudflare Production Worker, Workers Builds
+  connection, or `PRODUCTION_URL` exists yet. The system must not claim
+  blocked capabilities as active until they are provisioned.
 
 ## Capabilities
 

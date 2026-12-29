@@ -102,6 +102,49 @@ and content recovery SHALL be distinguished.
 - **WHEN** a restored version also fails verification
 - **THEN** the system does not loop rollback and redeploy indefinitely
 
+### Requirement: Rollback target verified before execution
+Before any rollback mutation, the system SHALL verify from the deployments/
+versions evidence that the stable target version id exists and that the
+current active deployment corresponds to the failed reference. Missing,
+unverifiable, or contradictory evidence MUST block the rollback.
+
+#### Scenario: Stable version absent from the evidence blocks
+- **WHEN** the stable version id is not present in the deployments/versions list
+- **THEN** the rollback is blocked before any POST with a target-evidence reason
+
+#### Scenario: Active deployment is not the failed ref blocks
+- **WHEN** a newer deployment is active than the failed reference
+- **THEN** the rollback is blocked before any POST
+
+### Requirement: Post-rollback verification without looping
+After a rollback mutation, when the production URL is configured, the system
+SHALL poll the health endpoint with bounded attempts until the reported commit
+equals the stable sha. Verification failure MUST exit with an error and MUST
+NOT trigger another rollback. With no production URL the result SHALL be
+reported as unverified rather than claimed successful.
+
+#### Scenario: Health never reaches the stable commit
+- **WHEN** bounded health polling never observes the stable commit after a rollback
+- **THEN** the command fails with a clear message instructing not to re-run rollback
+
+#### Scenario: Production URL unset reports unverified
+- **WHEN** no production URL is configured after a rollback mutation
+- **THEN** the verification result is reported as unverified, not as a pass
+
+### Requirement: Rollback test mode cannot target production
+Executing rollback against a Worker identity different from the one declared
+in configuration SHALL require an explicit test-mode environment flag AND a
+worker name identifying it as a rollback test target; anything else MUST be
+blocked.
+
+#### Scenario: Test mode with a named test Worker is allowed
+- **WHEN** test mode is enabled and the worker name identifies a rollback test target
+- **THEN** execution proceeds against that non-production Worker under the remaining guards
+
+#### Scenario: Mismatched worker without test mode blocks
+- **WHEN** the worker name differs from the declared identity without the test-mode flag, or the flag is set but the name does not identify a test target
+- **THEN** execution is blocked with a worker-identity reason
+
 ### Requirement: Preview environment is optional and isolated
 A Preview environment SHALL be created only when needed (for example, High or
 Critical changes requiring Cloudflare runtime testing). It MUST be isolated
