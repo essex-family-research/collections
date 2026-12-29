@@ -9,7 +9,14 @@ import {
   json,
   requestEnv,
 } from "../../../lib/wills/server/http";
-import { requireMember } from "../../../lib/wills/server/identity";
+import {
+  claimIdentityNonce,
+  nonceClaimFromDb,
+  NonceClaimUnavailable,
+  unauthorizedResponse,
+  unavailableNonceClaim,
+  verifyIdentitySignature,
+} from "../../../lib/wills/server/identity";
 import { dbFromUrl, facets } from "../../../lib/wills/server/repository";
 
 export const prerender = false;
@@ -23,12 +30,14 @@ export const GET: APIRoute = async ({ request, locals }) => {
       status = 503;
       return error("service_unavailable");
     }
-    // Guest metadata is closed: a verified member identity is required
+    // Guest metadata is closed: a verified member signature is required
     // before validation, rate-limit accounting, and any DB lookup.
-    const identity = await requireMember(request, env);
-    if (identity instanceof Response) {
-      status = identity.status;
-      return identity;
+    // Signature/claims only here, so a guest never touches the database;
+    // the single-use nonce claim runs after the rate limit, before facets.
+    const identity = await verifyIdentitySignature(request, env);
+    if (!identity) {
+      status = 401;
+      return unauthorizedResponse();
     }
     if (new URL(request.url).search !== "") {
       status = 400;
@@ -38,12 +47,25 @@ export const GET: APIRoute = async ({ request, locals }) => {
       status = 429;
       return error("rate_limited");
     }
-    const url = env.WILLS_DATABASE_URL;
-    if (!url) {
-      status = 503;
-      return error("service_unavailable");
+    // Split reader credential: member views + nonce claim only.
+    const url = env.WILLS_READER_DATABASE_URL;
+    const db = url ? dbFromUrl(url) : null;
+    const claim = db ? nonceClaimFromDb(db) : unavailableNonceClaim();
+    let claimed: boolean;
+    try {
+      claimed = await claimIdentityNonce(identity, claim);
+    } catch (cause) {
+      if (cause instanceof NonceClaimUnavailable) {
+        status = 503;
+        return error("service_unavailable");
+      }
+      throw cause;
     }
-    return json(await facets(dbFromUrl(url)), FACETS_TTL);
+    if (!claimed || !db) {
+      status = claimed ? 503 : 401;
+      return claimed ? error("service_unavailable") : unauthorizedResponse();
+    }
+    return json(await facets(db), FACETS_TTL);
   } catch {
     status = 503;
     return error("service_unavailable");

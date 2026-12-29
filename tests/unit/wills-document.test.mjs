@@ -13,14 +13,14 @@ const NOW_SEC = NOW / 1000;
 const WILL_ID = "5f2b1c8e-9d47-4a6b-8c31-2e7a90b5d001";
 const R2_KEY = "wills/secret/original.pdf";
 
-function memberHeaders() {
+function memberHeaders(nonce = randomBytes(16).toString("hex")) {
   const identity = {
     sub: "member-42",
     role: "member",
     aud: "collections-wills",
     iat: NOW_SEC - 1,
     exp: NOW_SEC + 59,
-    nonce: randomBytes(16).toString("hex"),
+    nonce,
   };
   const header = Buffer.from(JSON.stringify(identity)).toString("base64url");
   const signature = createHmac("sha256", SECRET)
@@ -32,7 +32,7 @@ function memberHeaders() {
 const fullEnv = {
   WILLS_CATALOGUE_ENABLED: "true",
   WILLS_IDENTITY_HMAC_SECRET: SECRET,
-  WILLS_DATABASE_URL: "postgres://configured",
+  WILLS_MEDIA_DATABASE_URL: "postgres://configured",
 };
 
 const RECORD = {
@@ -44,14 +44,23 @@ const RECORD = {
   state: "published",
 };
 
-/** Fake db: returns RECORD; records every statement; can be told to throw. */
-function fakeDb(row = RECORD) {
+/** Fake db: returns RECORD; records every statement; can be told to throw.
+ * claim_nonce queries are answered from a shared Set modelling the Neon
+ * nonce table, so replay across handler invocations is rejected. */
+function fakeDb(row = RECORD, claimedNonces = new Set()) {
   const queries = [];
   return {
     queries,
+    claimedNonces,
     query: async (sql, params) => {
       queries.push({ sql, params });
       if (row === "throw") throw new Error("db touched");
+      if (sql.includes("claim_nonce")) {
+        const nonce = params[0];
+        if (claimedNonces.has(nonce)) return [{ claimed: false }];
+        claimedNonces.add(nonce);
+        return [{ claimed: true }];
+      }
       return row === null ? [] : [row];
     },
   };
@@ -96,17 +105,14 @@ function collector() {
   return { lines, audit: (line) => lines.push(line) };
 }
 
-test("getDocument queries schema-qualified collections documents joined to the public published catalogue", async () => {
+test("getDocument queries the media view only (view performs the published JOIN)", async () => {
   const db = fakeDb();
   const record = await getDocument(db, WILL_ID);
   assert.equal(record.r2Key, R2_KEY);
   assert.equal(record.sizeBytes, 100);
   const { sql } = db.queries[0];
-  assert.match(sql, /collections\.wills_documents/);
-  assert.match(sql, /public\.wills_catalogue/);
-  assert.match(sql, /public\.wills_revisions/);
-  assert.match(sql, /d\.state = 'published'/);
-  assert.match(sql, /c\.state = 'published'/);
+  assert.match(sql, /FROM collections\.wills_media_documents/);
+  assert.doesNotMatch(sql, /wills_catalogue|wills_revisions|FROM collections\.wills_documents/);
 });
 
 test("parseRangeHeader covers start/end, open-ended, suffix, and rejections", () => {
@@ -255,8 +261,8 @@ test("invalid UUID => 400 before lookup", async () => {
   assert.equal(db.queries.length, 0);
 });
 
-test("missing WILLS_DATABASE_URL or ARCHIVES binding => 503", async () => {
-  const { WILLS_DATABASE_URL: _url, ...withoutDb } = fullEnv;
+test("missing WILLS_MEDIA_DATABASE_URL or ARCHIVES binding => 503", async () => {
+  const { WILLS_MEDIA_DATABASE_URL: _url, ...withoutDb } = fullEnv;
   const noDb = await handleDocument(request(`/api/wills/${WILL_ID}/pdf`), withoutDb, {
     r2: fakeR2(),
     audit: () => {},
@@ -457,4 +463,39 @@ test("missing R2 object => 404", async () => {
     rateKey: `miss-${Date.now()}`,
   });
   assert.equal(res.status, 404);
+});
+
+test("replayed identity nonce => 401 on second use, lookup runs once", async () => {
+  const db = fakeDb();
+  const headers = memberHeaders("replay-nonce-1234567890");
+  const make = () =>
+    new Request(`https://collections.test/api/wills/${WILL_ID}/pdf`, { headers });
+  const first = await handleDocument(make(), fullEnv, {
+    db, r2: fakeR2(), audit: () => {}, now: NOW, rateKey: `replay-${Date.now()}`,
+  });
+  assert.equal(first.status, 200);
+  const second = await handleDocument(make(), fullEnv, {
+    db, r2: fakeR2(), audit: () => {}, now: NOW, rateKey: `replay2-${Date.now()}`,
+  });
+  assert.equal(second.status, 401, "cross-isolate replay must be rejected by the DB claim");
+  const lookups = db.queries.filter((q) => q.sql.includes("wills_media_documents"));
+  assert.equal(lookups.length, 1, "replay must not reach the document lookup");
+});
+
+test("nonce claim store down => 503, never authorized", async () => {
+  const db = fakeDb();
+  const res = await handleDocument(request(`/api/wills/${WILL_ID}/pdf`), fullEnv, {
+    db,
+    r2: fakeR2(),
+    audit: () => {},
+    now: NOW,
+    rateKey: `claimdown-${Date.now()}`,
+    claimNonce: async () => { throw new Error("neon unreachable"); },
+  });
+  assert.equal(res.status, 503);
+  assert.equal(
+    db.queries.filter((q) => q.sql.includes("wills_media_documents")).length,
+    0,
+    "claim failure must not reach the document lookup",
+  );
 });

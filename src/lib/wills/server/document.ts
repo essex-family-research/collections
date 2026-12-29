@@ -3,9 +3,11 @@
  * `GET/HEAD /api/wills/:id/pdf?download=0|1`.
  *
  * Order of operations is deliberate and fail-closed:
- *   flag off -> 503; unverified member -> 401; rate limit -> 429;
- *   invalid id -> 400; missing DB/ARCHIVES binding -> 503;
- *   then (and only then) the ID-to-key lookup and the R2 byte fetch.
+ *   flag off -> 503; unverified member signature -> 401 (no DB access);
+ *   rate limit -> 429; invalid id -> 400; missing media DB/ARCHIVES
+ *   binding -> 503; database nonce claim (replay -> 401, claim store
+ *   down -> 503); then (and only then) the ID-to-key lookup through the
+ *   media view and the R2 byte fetch.
  *
  * The R2 object key never leaves this module: audit lines carry the Will ID,
  * subject, status, and whether a Range header was used — never the key.
@@ -20,7 +22,15 @@ import {
   catalogueEnabled,
   clientIp,
 } from "./http.ts";
-import { requireMember } from "./identity.ts";
+import {
+  claimIdentityNonce,
+  nonceClaimFromDb,
+  NonceClaimUnavailable,
+  unauthorizedResponse,
+  unavailableNonceClaim,
+  verifyIdentitySignature,
+  type NonceClaim,
+} from "./identity.ts";
 import { dbFromUrl, type Db } from "./repository.ts";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -54,8 +64,10 @@ export interface R2Like {
 }
 
 export interface DocumentDeps {
-  /** Injected DB (skips `env.WILLS_DATABASE_URL` resolution). */
+  /** Injected DB (skips `env.WILLS_MEDIA_DATABASE_URL` resolution). */
   db?: Db;
+  /** Injected nonce claim; defaults to claiming through the media DB. */
+  claimNonce?: NonceClaim;
   /** Injected R2-like bucket (skips `env.ARCHIVES`). */
   r2?: R2Like | null;
   /** Will ID; defaults to the `/api/wills/{id}/pdf` path segment. */
@@ -108,23 +120,21 @@ const UNAVAILABLE = () =>
   jsonError(503, "service_unavailable", "Document service is temporarily unavailable.");
 
 /**
- * Look up the document record for a published Will: schema-qualified
- * `collections.wills_documents` (migration 002) joined to the active
- * `public.wills_catalogue` revision (migration 001), published rows only.
- * Held documents (e.g. DOCX originals) are never returned.
+ * Look up the document record for a published Will through the media view
+ * `collections.wills_media_documents` (migration 003). The view performs
+ * the published-document JOIN to the active published catalogue revision as
+ * its owner, so the media role behind WILLS_MEDIA_DATABASE_URL needs no
+ * catalogue or documents-table grant (legacy grants revoked by 004).
+ * Held documents (e.g. DOCX originals) never appear in the view.
  */
 export async function getDocument(
   db: Db,
   willId: string,
 ): Promise<DocumentRecord | null> {
   const rows = await db.query(
-    `SELECT d.will_id, d.r2_key, d.mime, d.size_bytes, d.original_name, d.state
-     FROM collections.wills_documents AS d
-     JOIN public.wills_catalogue AS c
-       ON c.id = d.will_id
-      AND c.revision = (SELECT revision FROM public.wills_revisions WHERE status = 'active')
-      AND c.state = 'published'
-     WHERE d.will_id = $1::uuid AND d.state = 'published'
+    `SELECT will_id, r2_key, mime, size_bytes, original_name, state
+     FROM collections.wills_media_documents
+     WHERE will_id = $1::uuid
      LIMIT 1`,
     [willId],
   );
@@ -258,9 +268,12 @@ export async function handleDocument(
   // 1. Flag off -> 503, before auth, rate limiting, or any lookup.
   if (!catalogueEnabled(env)) return respond(UNAVAILABLE(), false);
 
-  // 2. Verified member identity required before ANY lookup (fail closed).
-  const identity = await requireMember(request, env, now);
-  if (identity instanceof Response) return respond(identity, false);
+  // 2. Verified member signature required before ANY lookup (fail closed).
+  //    Signature/claims only here: a guest or forged request never touches
+  //    the database. The single-use nonce claim runs at step 5b, after the
+  //    rate limit and ID validation, immediately before the lookup.
+  const identity = await verifyIdentitySignature(request, env, now);
+  if (!identity) return respond(unauthorizedResponse(), false);
   sub = identity.sub;
 
   // 3. Best-effort isolate rate limit.
@@ -282,10 +295,12 @@ export async function handleDocument(
     return respond(jsonError(400, "invalid_request", "Invalid Will identifier."), false);
   }
 
-  // 5. Bindings must exist before the lookup.
+  // 5. Bindings must exist before the claim and lookup. The media DB URL
+  //    is split from the reader URL: this endpoint only ever holds the
+  //    media role (media view + audit insert + nonce claim).
   let db: Db | null = deps.db ?? null;
   if (!db) {
-    const url = env.WILLS_DATABASE_URL;
+    const url = env.WILLS_MEDIA_DATABASE_URL;
     if (typeof url !== "string" || url.length === 0) return respond(UNAVAILABLE(), false);
     db = dbFromUrl(url);
   }
@@ -295,7 +310,22 @@ export async function handleDocument(
       : ((env.ARCHIVES as R2Like | undefined) ?? null);
   if (!r2) return respond(UNAVAILABLE());
 
-  // 6. Lookup: published catalogue row joined to published document mapping.
+  // 5b. Claim the nonce exactly once across all isolates (migration 003
+  //     claim_nonce). Replay -> 401; claim store down -> 503. No fallback
+  //     to per-isolate memory.
+  const claim =
+    deps.claimNonce ?? (db ? nonceClaimFromDb(db) : unavailableNonceClaim());
+  let claimed: boolean;
+  try {
+    claimed = await claimIdentityNonce(identity, claim);
+  } catch (cause) {
+    if (cause instanceof NonceClaimUnavailable)
+      return respond(UNAVAILABLE(), false);
+    throw cause;
+  }
+  if (!claimed) return respond(unauthorizedResponse(), false);
+
+  // 6. Lookup through the media view: published document for a published Will.
   let record: DocumentRecord | null;
   try {
     record = await getDocument(db, willId);

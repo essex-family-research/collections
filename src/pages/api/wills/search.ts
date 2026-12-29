@@ -17,7 +17,14 @@ import {
   InvalidSearchInput,
   parseSearchInput,
 } from "../../../lib/wills/server/input";
-import { requireMember } from "../../../lib/wills/server/identity";
+import {
+  claimIdentityNonce,
+  nonceClaimFromDb,
+  NonceClaimUnavailable,
+  unauthorizedResponse,
+  unavailableNonceClaim,
+  verifyIdentitySignature,
+} from "../../../lib/wills/server/identity";
 import { dbFromUrl, search } from "../../../lib/wills/server/repository";
 
 export const prerender = false;
@@ -31,12 +38,14 @@ export const GET: APIRoute = async ({ request, locals }) => {
       status = 503;
       return error("service_unavailable");
     }
-    // Guest metadata is closed: a verified member identity is required
+    // Guest metadata is closed: a verified member signature is required
     // before input parsing, rate-limit accounting, and any DB lookup.
-    const identity = await requireMember(request, env);
-    if (identity instanceof Response) {
-      status = identity.status;
-      return identity;
+    // Signature/claims only here, so a guest never touches the database;
+    // the single-use nonce claim runs after the rate limit, before search.
+    const identity = await verifyIdentitySignature(request, env);
+    if (!identity) {
+      status = 401;
+      return unauthorizedResponse();
     }
     const input = parseSearchInput(new URL(request.url));
     if (!allowRequest(clientIp(request))) {
@@ -47,12 +56,25 @@ export const GET: APIRoute = async ({ request, locals }) => {
     const cursor = input.cursor
       ? decodeCursor(input.cursor, fingerprint)
       : null;
-    const url = env.WILLS_DATABASE_URL;
-    if (!url) {
-      status = 503;
-      return error("service_unavailable");
+    // Split reader credential: member views + nonce claim only.
+    const url = env.WILLS_READER_DATABASE_URL;
+    const db = url ? dbFromUrl(url) : null;
+    const claim = db ? nonceClaimFromDb(db) : unavailableNonceClaim();
+    let claimed: boolean;
+    try {
+      claimed = await claimIdentityNonce(identity, claim);
+    } catch (cause) {
+      if (cause instanceof NonceClaimUnavailable) {
+        status = 503;
+        return error("service_unavailable");
+      }
+      throw cause;
     }
-    const result = await search(dbFromUrl(url), input, fingerprint, cursor);
+    if (!claimed || !db) {
+      status = claimed ? 503 : 401;
+      return claimed ? error("service_unavailable") : unauthorizedResponse();
+    }
+    const result = await search(db, input, fingerprint, cursor);
     return json(result, SEARCH_TTL);
   } catch (cause) {
     status = cause instanceof InvalidSearchInput ? 400 : 503;

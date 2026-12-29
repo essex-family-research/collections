@@ -55,13 +55,37 @@ The system SHALL verify `x-essex-identity`/`x-essex-signature` headers with HMAC
 
 #### Scenario: Replayed nonce
 
-- **WHEN** a previously verified nonce is presented again within its validity window
-- **THEN** the identity is rejected from the bounded replay cache without a database lookup
+- **WHEN** a previously verified nonce is presented again within its validity window, including against a different Worker isolate
+- **THEN** the identity is rejected by the database nonce claim (`collections.claim_nonce`, SECURITY DEFINER) before any member data is served, with no per-isolate fallback
+
+#### Scenario: Nonce claim unavailable
+
+- **WHEN** the nonce claim cannot run because the split reader/media database URL is unset or Neon is unreachable
+- **THEN** the request fails closed with an uncached 503 and no member data is served
 
 #### Scenario: Missing secret
 
 - **WHEN** `WILLS_IDENTITY_HMAC_SECRET` is unset or empty
 - **THEN** verification fails closed; no request is ever authorized by an unsigned header
+
+### Requirement: Database-layer least privilege
+
+The system SHALL enforce catalogue/document access at the database layer through views with split reader/media credentials; neither role SHALL hold direct catalogue, revisions, or documents table access after the contract migration.
+
+#### Scenario: Reader cannot see drafts or provenance
+
+- **WHEN** the reader role queries the database directly
+- **THEN** draft rows and `source_*` columns are absent (published-only member views via `WILLS_READER_DATABASE_URL`, plus nonce-claim EXECUTE) and direct table SELECT is denied
+
+#### Scenario: Media lookup without catalogue grant
+
+- **WHEN** the media endpoint resolves a published document
+- **THEN** the lookup succeeds through the media view (via `WILLS_MEDIA_DATABASE_URL`, plus audit insert and nonce-claim EXECUTE) while direct catalogue/documents table SELECT for the media role is denied
+
+#### Scenario: Importer production guard
+
+- **WHEN** a dev write script runs without `--confirm-dev-branch=<branch-id>`, or the target database has no dev sentinel row, or endpoint/branch/role do not match the sentinel
+- **THEN** the script refuses before any write
 
 ### Requirement: Mockup-aligned discovery interface
 

@@ -1,3 +1,11 @@
+/**
+ * Catalogue read model over the reader member views (migration 003:
+ * `collections.wills_member_catalogue` / `collections.wills_member_revisions`).
+ * The reader role behind WILLS_READER_DATABASE_URL holds SELECT on those
+ * views only — published rows, no draft rows, no source_* columns, and no
+ * direct table access (legacy grants revoked by migration 004). The
+ * `state = 'published'` filters below stay as defence in depth.
+ */
 import { neon } from '@neondatabase/serverless';
 import type { FacetsResponse, PublicWill, SearchResponse } from '../contracts.ts';
 import { encodeCursor, type PageCursor } from './cursor.ts';
@@ -32,7 +40,7 @@ const scoreSql = `CASE
   ELSE 10 + 20 * greatest(similarity(surname,$2),similarity(coalesce(first_name,''),$2),similarity(coalesce(parish,''),$2),similarity(coalesce(county,''),$2)) END`;
 const matchingSql = `WITH scored AS MATERIALIZED (
  SELECT ${publicColumns}, ${scoreSql} AS score
- FROM wills_catalogue
+ FROM collections.wills_member_catalogue
  WHERE revision = $1 AND state = 'published'
  AND ($5::text IS NULL OR parish = $5) AND ($6::text IS NULL OR archive = $6)
  AND ($7::text IS NULL OR ($7 = 'unknown' AND century IS NULL) OR ($7 <> 'unknown' AND century = nullif($7,'unknown')::int))
@@ -50,19 +58,19 @@ function rowToWill(row: Record<string, unknown>): PublicWill {
   return { id: String(row.id), surname: String(row.surname), firstName: row.firstName as string | null, year: row.year as number | null, century: row.century as number | null, parish: row.parish as string | null, occupation: row.occupation as string | null, county: row.county as string | null, archive: row.archive as string | null, reference: row.reference as string | null, hasPdf: Boolean(row.hasPdf) };
 }
 export async function activeRevision(db: Db): Promise<number> {
-  const rows = await db.query('SELECT revision FROM wills_revisions WHERE status = $1 ORDER BY revision DESC LIMIT 1', ['active']);
+  const rows = await db.query('SELECT revision FROM collections.wills_member_revisions WHERE status = $1 ORDER BY revision DESC LIMIT 1', ['active']);
   return rows.length ? Number(rows[0].revision) : 0;
 }
 export async function search(db: Db, input: SearchInput, fingerprint: string, cursor: PageCursor | null): Promise<SearchResponse> {
   const active = await activeRevision(db);
   if (input.id) {
     if (!active) return { items: [], nextCursor: null, total: 0 };
-    const found = await db.query(`SELECT ${publicColumns} FROM wills_catalogue WHERE revision = $1 AND id = $2::uuid AND state = 'published' LIMIT 1`, [active, input.id]);
+    const found = await db.query(`SELECT ${publicColumns} FROM collections.wills_member_catalogue WHERE revision = $1 AND id = $2::uuid AND state = 'published' LIMIT 1`, [active, input.id]);
     return { items: found.map(rowToWill), nextCursor: null, total: found.length };
   }
   const revision = cursor?.revision ?? active;
   if (cursor) {
-    const rows = await db.query('SELECT 1 FROM wills_revisions WHERE revision = $1 AND status IN ($2,$3)', [revision, 'active', 'previous']);
+    const rows = await db.query('SELECT 1 FROM collections.wills_member_revisions WHERE revision = $1 AND status IN ($2,$3)', [revision, 'active', 'previous']);
     if (!rows.length) throw new InvalidSearchInput();
   }
   if (!revision) return { items: [], nextCursor: null, total: 0 };
@@ -70,7 +78,13 @@ export async function search(db: Db, input: SearchInput, fingerprint: string, cu
   const params: unknown[] = [revision, q, `${escapeLike(q)}%`, `%${escapeLike(q)}%`, input.parish, input.archive, input.century === null ? null : String(input.century), [...q].length >= 4, cursor?.score ?? null, cursor?.surname ?? null, cursor?.id ?? null, cursor?.year ?? null, input.limit + 1];
   const totalRows = await db.query(`${matchingSql} SELECT count(*)::int AS total FROM scored`, params.slice(0,8));
   const sort = order[input.sort];
-  const rows = await db.query(`${matchingSql} SELECT * FROM scored ${cursor ? `WHERE ${sort.after}` : ''} ORDER BY ${sort.clause} LIMIT $13`, params);
+  // Without a cursor the $9-$12 keyset params are unreferenced; sending
+  // them makes PostgreSQL fail with "could not determine data type of
+  // parameter" (verified against a real PostgreSQL), so only send the
+  // parameters the statement actually uses.
+  const rows = cursor
+    ? await db.query(`${matchingSql} SELECT * FROM scored WHERE ${sort.after} ORDER BY ${sort.clause} LIMIT $13`, params)
+    : await db.query(`${matchingSql} SELECT * FROM scored ORDER BY ${sort.clause} LIMIT $9`, [...params.slice(0,8), input.limit + 1]);
   const page = rows.slice(0, input.limit);
   const last = page.at(-1);
   const nextCursor = rows.length > input.limit && last ? encodeCursor({ v: 1, revision, fingerprint, score: Number(last.score), surname: String(last.surname_sort), year: last.year === null ? null : Number(last.year), id: String(last.id) }) : null;
@@ -84,7 +98,7 @@ export async function explainSearch(db: Db, input: SearchInput): Promise<Record<
 export async function facets(db: Db): Promise<FacetsResponse> {
   const revision = await activeRevision(db);
   if (!revision) return { parish: [], archive: [], century: [] };
-  const rows = await db.query(`WITH published AS (SELECT parish,archive,century FROM wills_catalogue WHERE revision = $1 AND state = 'published')
+  const rows = await db.query(`WITH published AS (SELECT parish,archive,century FROM collections.wills_member_catalogue WHERE revision = $1 AND state = 'published')
     SELECT 'parish' AS facet, parish AS value, count(*)::int AS count FROM published WHERE parish IS NOT NULL GROUP BY parish
     UNION ALL SELECT 'archive', archive, count(*)::int FROM published WHERE archive IS NOT NULL GROUP BY archive
     UNION ALL SELECT 'century', coalesce(century::text,'unknown'), count(*)::int FROM published GROUP BY century`, [revision]);

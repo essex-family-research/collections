@@ -9,6 +9,14 @@
  * malformed/unverifiable header is never an identity. Direct host access
  * without a signed header is a 401.
  *
+ * Replay protection is a database claim, not per-isolate memory: after the
+ * signature verifies, the nonce is claimed exactly once via
+ * `collections.claim_nonce` (migration 003, SECURITY DEFINER) in Neon, so a
+ * token replayed against a different isolate within its 60-second window is
+ * still rejected. There is deliberately no in-memory fallback — if the claim
+ * cannot run (missing split DB URL, Neon unreachable), verification fails
+ * closed as unavailable (503), never as an authorized identity.
+ *
  * This module intentionally contains no signing helper: signing stays with
  * the platform (and in tests, which build signatures with `node:crypto`).
  */
@@ -34,22 +42,53 @@ const NONCE_MAX = 128;
 const SUB_MAX = 128;
 const control = /[\u0000-\u001f\u007f]/;
 const ROLES = new Set<string>(["member", "owner"]);
-/** Bound the in-memory nonce replay cache (per isolate, best effort). */
-const REPLAY_CACHE_MAX = 10000;
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder("utf-8", { fatal: true });
 
 /**
- * Nonces already seen by this isolate, keyed by nonce, expiring at the value's
- * millisecond timestamp. Bounded: expired entries are purged before insertion
- * and a full cache rejects new nonces (fail closed for replay).
+ * Claims a nonce for single use. Resolves `true` when this caller won the
+ * claim, `false` when the nonce was already claimed (replay). Throws when
+ * the claim store is unreachable; callers must fail closed.
  */
-const seenNonces = new Map<string, number>();
+export type NonceClaim = (nonce: string, exp: number) => Promise<boolean>;
 
-function purgeExpired(now: number): void {
-  for (const [nonce, expiry] of seenNonces)
-    if (expiry <= now) seenNonces.delete(nonce);
+/** Structural subset of the repository Db the claim query needs. */
+export interface NonceClaimDb {
+  query: (
+    sql: string,
+    params?: unknown[],
+  ) => Promise<Record<string, unknown>[]>;
+}
+
+/** The nonce claim could not run at all (no DB configured / DB error). */
+export class NonceClaimUnavailable extends Error {
+  constructor() {
+    super("nonce claim unavailable");
+    this.name = "NonceClaimUnavailable";
+  }
+}
+
+/**
+ * Build a {@link NonceClaim} backed by `collections.claim_nonce` in Neon.
+ * The reader and media roles both hold EXECUTE on that function (migration
+ * 003) and nothing on the nonce table itself.
+ */
+export function nonceClaimFromDb(db: NonceClaimDb): NonceClaim {
+  return async (nonce, exp) => {
+    const rows = await db.query(
+      "SELECT collections.claim_nonce($1, to_timestamp($2)) AS claimed",
+      [nonce, exp],
+    );
+    return rows[0]?.claimed === true;
+  };
+}
+
+/** A claim that always fails closed as unavailable (missing DB URL). */
+export function unavailableNonceClaim(): NonceClaim {
+  return async () => {
+    throw new NonceClaimUnavailable();
+  };
 }
 
 function fromBase64Url(value: string): Uint8Array | null {
@@ -138,14 +177,17 @@ async function signatureMatches(
 }
 
 /**
- * Verify the signed identity headers on `request`. Returns the identity, or
- * `null` for any failure — including a missing `WILLS_IDENTITY_HMAC_SECRET`,
- * a missing or malformed header, a bad signature, an expired/oversized token,
- * an unknown role/audience, or a replayed nonce. Never throws.
+ * Verify signature and claims only — no nonce claim, no database access.
+ * Returns the identity, or `null` for any failure: missing secret, missing
+ * or malformed header, bad signature, expired/oversized token, unknown
+ * role/audience. A guest or forged request therefore never touches the
+ * database. Callers MUST still claim the nonce via {@link claimIdentityNonce}
+ * before serving member data; use {@link verifyIdentity} for the combined
+ * check when route ordering does not matter.
  *
  * @param now Current time in milliseconds (injectable for tests).
  */
-export async function verifyIdentity(
+export async function verifyIdentitySignature(
   request: Request,
   env: Record<string, unknown>,
   now: number = Date.now(),
@@ -164,15 +206,48 @@ export async function verifyIdentity(
       return null;
     if (!(await signatureMatches(secret, headerValue, signatureHeader)))
       return null;
-    // Replay cache records only verified nonces, after signature success.
-    purgeExpired(now);
-    if (seenNonces.has(claims.nonce)) return null;
-    if (seenNonces.size >= REPLAY_CACHE_MAX) return null;
-    seenNonces.set(claims.nonce, claims.exp * 1000 + 60_000);
     return claims;
   } catch {
     return null;
   }
+}
+
+/**
+ * Claim a verified identity's nonce for single use across all isolates.
+ * Resolves `true` for the first use and `false` for a replay. Throws
+ * {@link NonceClaimUnavailable} when no claim function is configured or the
+ * claim store errors — fail closed, never fall back to per-isolate memory.
+ */
+export async function claimIdentityNonce(
+  identity: WillsIdentity,
+  claim: NonceClaim | undefined,
+): Promise<boolean> {
+  if (!claim) throw new NonceClaimUnavailable();
+  try {
+    return await claim(identity.nonce, identity.exp);
+  } catch (cause) {
+    if (cause instanceof NonceClaimUnavailable) throw cause;
+    throw new NonceClaimUnavailable();
+  }
+}
+
+/**
+ * Full verification: signature/claims, then the database nonce claim.
+ * Returns the identity, or `null` for any verification failure including a
+ * replayed nonce. Throws {@link NonceClaimUnavailable} when the claim cannot
+ * run (missing DB configuration or claim-store error) so routes can answer
+ * 503 instead of authorizing or misreporting a sign-in problem.
+ */
+export async function verifyIdentity(
+  request: Request,
+  env: Record<string, unknown>,
+  now: number = Date.now(),
+  claim?: NonceClaim,
+): Promise<WillsIdentity | null> {
+  const identity = await verifyIdentitySignature(request, env, now);
+  if (!identity) return null;
+  const claimed = await claimIdentityNonce(identity, claim);
+  return claimed ? identity : null;
 }
 
 /** Fail-closed 401 for member-only routes; JSON, never cached. */
@@ -192,17 +267,45 @@ export function unauthorizedResponse(): Response {
   );
 }
 
+/** Fail-closed 503 when the nonce claim store cannot run; JSON, never cached. */
+export function identityUnavailableResponse(): Response {
+  return new Response(
+    JSON.stringify({
+      error: {
+        code: "service_unavailable",
+        message: "Member sign-in is temporarily unavailable.",
+      },
+    }),
+    {
+      status: 503,
+      headers: {
+        "Content-Type": "application/json; charset=utf-8",
+        "Cache-Control": "no-store",
+        "X-Content-Type-Options": "nosniff",
+      },
+    },
+  );
+}
+
 /**
- * Returns the verified identity, or a 401 response. Callers forward the
- * result when it is a Response:
- * `const identity = await requireMember(request, env);
+ * Returns the verified identity, or a 401 response (401 for a guest, forged,
+ * expired, or replayed identity; 503 when the nonce claim cannot run).
+ * Callers forward the result when it is a Response:
+ * `const identity = await requireMember(request, env, now, claim);
  * if (identity instanceof Response) return identity;`
  */
 export async function requireMember(
   request: Request,
   env: Record<string, unknown>,
   now?: number,
+  claim?: NonceClaim,
 ): Promise<WillsIdentity | Response> {
-  const identity = await verifyIdentity(request, env, now);
-  return identity ?? unauthorizedResponse();
+  try {
+    const identity = await verifyIdentity(request, env, now, claim);
+    return identity ?? unauthorizedResponse();
+  } catch (cause) {
+    if (cause instanceof NonceClaimUnavailable)
+      return identityUnavailableResponse();
+    throw cause;
+  }
 }
