@@ -94,7 +94,7 @@ test("stale commit (older push) fails the gate", () => {
 });
 
 test("missing reviewer line fails", () => {
-  const bad = body().replace("- Reviewer: qa-agent (independent)\n", "");
+  const bad = body().replace("- Reviewer: qa-agent (independent QA agent)\n", "");
   const report = evaluateIndependentQa({
     body: bad,
     headSha: HEAD,
