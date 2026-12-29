@@ -16,7 +16,7 @@ export const SEARCH_ENDPOINT = "/api/wills/search";
 /** Published-only exact detail lookup uses the existing search ingress route. */
 export const SEARCH_ID_PARAM = "id";
 export const FACETS_ENDPOINT = "/api/wills/facets";
-/** Platform-owned path (separate change); collections only calls it. */
+/** Collections-owned in the pilot (see docs/wills-identity-contract.md); platform signs the identity headers. */
 export const PDF_ENDPOINT_PATH = "/api/wills/{id}/pdf";
 
 // --- Bounded search input (design: Public API contract) ---------------------
@@ -153,7 +153,7 @@ export function signInUrl(returnPath: string): string {
   return `${SIGN_IN_PATH}?${SIGN_IN_RETURN_PARAM}=${encodeURIComponent(safe)}`;
 }
 
-// --- PDF endpoint contract (platform-owned; see design.md) ------------------
+// --- PDF endpoint contract (collections-owned in the pilot; see design.md) --
 
 export function pdfEndpointUrl(id: string, download: boolean): string {
   return `/api/wills/${encodeURIComponent(id)}/pdf?download=${download ? 1 : 0}`;

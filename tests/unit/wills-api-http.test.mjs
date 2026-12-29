@@ -2,13 +2,14 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   allowRequest,
+  catalogueEnabled,
   error,
   json,
-  publicCatalogueEnabled,
 } from "../../src/lib/wills/server/http.ts";
-test("public success has bounded cache; errors are not cached", async () => {
+
+test("member success responses are private and never cached; errors are not cached", async () => {
   const ok = json({ items: [], nextCursor: null, total: 0 }, 60);
-  assert.equal(ok.headers.get("Cache-Control"), "public, max-age=60");
+  assert.equal(ok.headers.get("Cache-Control"), "private, no-store");
   assert.equal((await ok.json()).total, 0);
   for (const [code, status] of [
     ["invalid_request", 400],
@@ -21,21 +22,20 @@ test("public success has bounded cache; errors are not cached", async () => {
     assert.equal((await res.json()).error.code, code);
   }
 });
-test("public catalogue requires an explicit enable flag, even when the DB is configured", () => {
-  for (const value of [undefined, "", "false", "TRUE", "1"]) {
+
+test("catalogue requires WILLS_CATALOGUE_ENABLED=true exactly, even when the DB is configured", () => {
+  for (const value of [undefined, "", "false", "TRUE", "1", "True"]) {
     assert.equal(
-      publicCatalogueEnabled({
+      catalogueEnabled({
         WILLS_DATABASE_URL: "configured",
-        WILLS_PUBLIC_CATALOGUE_ENABLED: value,
+        WILLS_CATALOGUE_ENABLED: value,
       }),
       false,
     );
   }
-  assert.equal(
-    publicCatalogueEnabled({ WILLS_PUBLIC_CATALOGUE_ENABLED: "true" }),
-    true,
-  );
+  assert.equal(catalogueEnabled({ WILLS_CATALOGUE_ENABLED: "true" }), true);
 });
+
 test("isolate limiter rejects 61st request in a minute", () => {
   const ip = "test-limiter-" + Date.now();
   const now = 1000;

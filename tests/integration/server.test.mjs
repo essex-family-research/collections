@@ -43,7 +43,7 @@ before(
       ["run", "preview", "--", "--ignore-lock", "--port", "44321"],
       {
         cwd: repoRoot,
-        env: { ...process.env, WILLS_PUBLIC_CATALOGUE_ENABLED: "" },
+        env: { ...process.env, WILLS_CATALOGUE_ENABLED: "" },
         stdio: ["ignore", "pipe", "pipe"],
         detached: true,
       },

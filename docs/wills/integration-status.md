@@ -23,7 +23,9 @@ Wills database check. These results do not establish production readiness.
 3. **Cloudflare production setup.** The local bundle dry-run lists `SESSION`,
    `IMAGES`, and `ASSETS`; it does not establish the Wills Neon binding. Both
    Wills public APIs return uncached 503 by default, even if a database URL is
-   configured. Keep `WILLS_PUBLIC_CATALOGUE_ENABLED` unset in Production until
+   configured. Keep `WILLS_CATALOGUE_ENABLED` at its `false` default in
+   Production (the endpoints are also member-only: they require a valid
+   platform-signed identity per `docs/wills-identity-contract.md`) until
    the owner verifies scoped DB read access and private-key denial on dev,
    distributed public-search rate limits, domain routing, CSP, Workers Builds,
    and private media access on the target account; then set it to exactly
