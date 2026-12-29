@@ -57,7 +57,7 @@
 
 ## 9. Scheduled Maintenance
 
-- [ ] 9.1 Add `.github/workflows/nightly.yml` running the Full CI Suite on a nightly schedule and manual dispatch; verify YAML and local script coverage
+- [x] 9.1 Add `.github/workflows/nightly.yml` running the Full CI Suite on a nightly schedule and manual dispatch; verify YAML and local script coverage — workflow file is on `main` (cron `17 3 * * *` + `workflow_dispatch`, calls the reusable `ci.yml`), YAML parses; **no scheduled run has fired yet** (0 runs observed via the API 2026-12-29)
 - [x] 9.2 Document dependency/security maintenance review and Actions-cost tuning in `docs/ci/maintenance.md`; verify checklist covers advisories, overrides, bundle/build size, and Cloudflare compatibility
 
 ## 10. Final Verification, Independent QA, and Delivery
@@ -75,8 +75,8 @@
 - [x] 11.3 Add the `workflow_dispatch` `commit` input and a fail-closed `PRODUCTION_URL` blocker message to `.github/workflows/production-verify.yml`; verify YAML parses and `verify-production.mjs` already covers health + homepage smoke with bounded retries
 - [x] 11.4 Extend `scripts/ci/rollback.mjs` with a guarded `--execute` path (credentials + explicit inputs + verified deployments-list ordering + decision-engine guards; dry-run default; deployments API shape marked UNVERIFIED) and unit tests for the new pure functions; verify `--readiness`, `--dry-run`, and `--help` still behave as documented
 - [x] 11.5 Update `docs/ci/github-settings.md`, `docs/ci/cloudflare-deployment.md`, `docs/ci/autonomous-workflow.md`, `docs/ci/overview.md`, `docs/ci/ci-pipeline.md`, `AGENTS.md`, and this change's proposal/design/specs with verified live state and the new chain
-- [ ] 11.6 Observe one live `workflow_run` auto-merge and one live review-triggered CI rerun after this change merges to `main` (both workflows activate only from the default branch)
-- [ ] 11.7 Owner one-time setup: Production Worker `collections` + Cloudflare Workers Builds connection — **done** (first production deploy verified live 2026-12-29: version `dd27b417-d0b1-44d0-b22b-33dce9c1934e`, `/api/health` + homepage 200; preview/non-production branch builds OFF per Michael's dashboard confirmation, not team-verified). **Remaining:** `PRODUCTION_URL` repository variable pending Michael (App gets HTTP 403 `actions:read`); native auto-merge toggle optional and not requested. See section 16 for the health `commit:"main"` follow-up
+- [x] 11.6 Observe one live `workflow_run` auto-merge and one live review-triggered CI rerun after this change merges to `main` (both workflows activate only from the default branch) — **both observed 2026-12-29**: review-triggered CI runs 52485767659 (PR #4, `pull_request_review`, head `ef54d8a`) and 52487901686 (PR #6, `pull_request_review`, head `2a0854d`, triggered by the QA-bot approval) completed `success`; auto-merge run 52488202265 correctly skipped while the ruleset required a stale `pull_request` run, then after close/reopen made CI green (run 52488336347) auto-merge run **52488678407 squash-merged PR #6 as `github-actions[bot]` at 2026-12-29T09:12:43Z → `78f0fc6` with the explicit `PR #6 squash 2a0854d` title and no human merge click**, then dispatched `production-verify` (run 52488730955)
+- [ ] 11.7 Owner one-time setup: Production Worker `collections` + Cloudflare Workers Builds connection — **done** (first production deploy verified live 2026-12-29: version `dd27b417-d0b1-44d0-b22b-33dce9c1934e`, `/api/health` + homepage 200; every merge since also deployed and verified — `2db939c`, `6507bb1`, `78f0fc6` with health `commit=<merge SHA>` + homepage 200; preview/non-production branch builds OFF per Michael's dashboard confirmation, not team-verified, corroborated by the absence of a Workers Builds check on PR heads). **Remaining:** `PRODUCTION_URL` repository variable pending Michael (App gets HTTP 403 `Resource not accessible by integration` on repository variables — GET re-verified first-hand 2026-12-29, POST also 403); native auto-merge toggle optional and not requested. The section 16 health `commit:"main"` follow-up has landed and is verified (PR #6 → `78f0fc6`, see 16.4/16.6/16.8)
 
 ## 12. Round-2 hardening (cross-review fixes)
 
@@ -86,7 +86,7 @@
 - [x] 12.4 Rollback execute hardening: `evaluateRollbackTarget` (stable version in evidence + active deployment = failed ref) required before POST, post-POST bounded `/api/health` poll via `verifyRollbackHealth` (injectable fetch; failure = exit 1, never re-run rollback; unset `PRODUCTION_URL` = reported unverified), test-mode guard (`ROLLBACK_TEST_MODE=true` + worker name containing `rollback-test`) — all unit-tested; dry-run stays the default and `--execute` was never run live
 - [x] 12.5 `verify-production.mjs` full-flow unit tests added (health commit match + homepage 200 smoke + fail-closed `PRODUCTION_URL` message); script already implemented both checks
 - [x] 12.6 Docs/OpenSpec/AGENTS/policy-manifest updated for 12.1–12.5 with implemented-vs-verified honesty; policy manifest regenerated (`policy-integrity --update`)
-- [x] 12.7 Owner one-time setup to remove the interim QA exception: second QA GitHub App **Michael-AI-QA** registered (app id `6445429`, slug `michael-ai-qa`, bot login `michael-ai-qa[bot]`, permissions contents:read/metadata:read/pull_requests:write, selected repositories = `collections` only — all verified live via the GitHub API on 2026-12-29) and added to `TRUSTED_QA_REVIEWERS` in `scripts/ci/independent-qa.mjs`; the interim self-approval exception (`QA_SELF_APPROVAL_LOGIN`, `hasIndependentQaSessionLine`, `- QA-Session: independent`) removed from `independent-qa.mjs` and `auto-merge.mjs`, tests updated (QA-bot exact-SHA approval passes; bot/QA-bot/human self-approval fails; untrusted reviewer fails; stale SHA fails), docs/OpenSpec/AGENTS updated. **Unverified:** a live `michael-ai-qa[bot]` approval on a real PR satisfying the gate and auto-merge — observed only after this change merges and the next QA-required PR is reviewed
+- [x] 12.7 Owner one-time setup to remove the interim QA exception: second QA GitHub App **Michael-AI-QA** registered (app id `6445429`, slug `michael-ai-qa`, bot login `michael-ai-qa[bot]`, permissions contents:read/metadata:read/pull_requests:write, selected repositories = `collections` only — all verified live via the GitHub API on 2026-12-29) and added to `TRUSTED_QA_REVIEWERS` in `scripts/ci/independent-qa.mjs`; the interim self-approval exception (`QA_SELF_APPROVAL_LOGIN`, `hasIndependentQaSessionLine`, `- QA-Session: independent`) removed from `independent-qa.mjs` and `auto-merge.mjs`, tests updated (QA-bot exact-SHA approval passes; bot/QA-bot/human self-approval fails; untrusted reviewer fails; stale SHA fails), docs/OpenSpec/AGENTS updated. **Now verified live (2026-12-29):** exact-SHA `michael-ai-qa[bot]` approvals on PR #4 (`ef54d8a`) and PR #6 (`2a0854d`), and — the decisive observation — PR #6's approval satisfying the gate and driving `auto-merge.mjs` to the squash merge (`78f0fc6`, run 52488678407) with no human click; PR #5 (`3adf1b21`) also carries a QA-bot approval but was merged by a human. No live external/fork PR was opened (fork guards remain unit-verified only)
 
 ## 13. Round-3 hardening (independent-QA FAIL findings)
 
@@ -261,12 +261,22 @@ yet been observed live (the workflow activates only after it lands on
   planned health fix — pure commit-resolution helper (hex SHA only, else
   `unknown`), CI build guard `scripts/ci/assert-commit-sha.mjs`, unit tests,
   then verify `production-verify` reports the pushed main SHA after deploy.
-  **Partial:** the helper + unit tests are delivered by this PR (16.6);
-  still open — the `scripts/ci/assert-commit-sha.mjs` build guard (kept out
-  of this PR's scope deliberately) and the post-deploy `production-verify`
-  run (blocked on 16.5 / `PRODUCTION_URL`).
+  **Partial:** the helper + unit tests landed in PR #6 (head `2a0854d`,
+  squash `78f0fc6`, auto-merge run 52488678407) and its deploy is verified —
+  production `/api/health` reports `commit=78f0fc6afa42c1a9fc9e053ba4310b4cc3bbdf2b`
+  with homepage 200 (first-hand 2026-12-29); still open — the
+  `scripts/ci/assert-commit-sha.mjs` build guard (not implemented; kept out of
+  PR #6's scope deliberately) and the workflow-level `production-verify` run
+  (dispatch run 52488730955 fails on `PRODUCTION_URL` alone — 16.5).
 - [ ] 16.5 Owner: set `PRODUCTION_URL` (pending Michael) and confirm the
-  effective Workers Builds command/variables (closes 16.2).
+  effective Workers Builds command/variables (closes 16.2). The variable step
+  is re-confirmed blocked: App GET (single + list) and POST on repository
+  variables return HTTP 403 `Resource not accessible by integration`
+  (GET re-verified first-hand 2026-12-29; POST coordinator-verified). Expected
+  value: `https://collections.wudessex.workers.dev`. The script path is
+  proven without it: local `verify-production.mjs --url
+  https://collections.wudessex.workers.dev --commit 78f0fc6…` → `ok: true`
+  (re-run first-hand 2026-12-29).
 - [x] 16.6 Health fail-closed fix implemented in this PR (the 16.4
   follow-up, minus the build guard): pure `resolveCommit`
   (`src/lib/commit.mjs`, JSDoc-typed; importable from `health.ts` under
@@ -280,8 +290,10 @@ yet been observed live (the workflow activates only after it lands on
   npm run build` inlines `var COMMIT = resolveCommit("main")` (the old
   `var COMMIT = "main"` cannot be produced) and the built preview server
   reports `commit:"unknown"`; a full-SHA build round-trips that SHA at
-  runtime. Production behavior of the fix is unverified until it merges and
-  Workers Builds deploys (16.4/16.5).
+  runtime. Production behavior of the fix **is now verified**: PR #6 merged
+  via auto-merge (`78f0fc6`) and the deploy reports that exact SHA with
+  homepage 200 (first-hand 2026-12-29); only the workflow-level
+  `production-verify` run remains blocked on 16.5.
 - [x] 16.7 Live status re-observed 2026-12-29 (read-only API/HTTP):
   production `/api/health` reports `commit =
   2db939cf6dc05297740076860357b1ca6a106f6a` (current main SHA) with
@@ -292,6 +304,45 @@ yet been observed live (the workflow activates only after it lands on
   (pending Michael) so `production-verify` keeps failing closed until set;
   preview builds OFF remains Michael-confirmed, not team-verified (Builds
   API 403 unchanged).
+- [x] 16.8 Live delivery proof round recorded 2026-12-29 (docs-only status
+  update; read-only GitHub API + production HTTP evidence, first-hand
+  re-verified while writing this entry):
+  - **PR #5** merged by Michael (`Keepgoing-30`) → `2db939c`; deploy verified
+    health `commit=2db939c…`, homepage 200.
+  - **PR #4** (Critical — delivery-policy): DeepSeek QA PASS `ef54d8a`
+    (321/321), `michael-ai-qa[bot]` APPROVED that exact SHA, review CI
+    52485767659 (`pull_request_review`) and close/reopen `pull_request` CI
+    52486169578 both success, merged by the manual/team path (API
+    `merged_by: michael-ai-agent[bot]`, 08:58:35Z) as `6507bb1` — **never
+    auto-merged**, exactly per the Critical rule even when all green; deploy
+    verified health `commit=6507bb1…`, homepage 200.
+  - **PR #6** (High — health fail-closed): implemented by MiMo; DeepSeek QA
+    PASS `2a0854d` (331/331); QA-bot APPROVED that exact SHA; review CI
+    52487901686 success; auto-merge run 52488202265 did **not** merge while
+    the ruleset required a stale `pull_request` run (fail-closed skip);
+    close/reopen → `pull_request` CI 52488336347 success → **auto-merge run
+    52488678407 merged PR #6 as `github-actions[bot]` at
+    2026-12-29T09:12:43Z, squash `78f0fc6` — NO human merge click (the
+    QA-required auto-merge live proof)**; deploy verified health
+    `commit=78f0fc6…`, homepage 200.
+  - `production-verify` dispatched by auto-merge (run 52488730955) and on
+    pushes: fails **solely** on the unset `PRODUCTION_URL` repository
+    variable; App GET/POST on repository variables = HTTP 403 `Resource not
+    accessible by integration` (GET re-verified first-hand). Owner one-time
+    step: set `PRODUCTION_URL=https://collections.wudessex.workers.dev`.
+    Local `verify-production.mjs` against production with expected SHA
+    `78f0fc6…` passes (re-run first-hand).
+  - External/fork: auto-merge guards + ruleset (no bypass actors, squash
+    only, strict `quality-gate`) verified in code/settings — **no live fork
+    test performed**; preview branch builds OFF is Michael-confirmed and
+    corroborated by the absence of a Workers Builds check on PR heads, **not
+    dashboard-verified**.
+  - Still unverified/unimplemented: Workers Builds dashboard
+    settings/history (API 403), Worker runtime error logs,
+    `scripts/ci/assert-commit-sha.mjs` build guard (**not implemented** —
+    planned), and the pre-existing cosmetic risk-engine `files:[null]`
+    rendering noted by QA (no classification impact). Full run-by-run
+    record: `docs/ci/auto-merge-proof.md`.
 
 ## Workflow follow-up
 

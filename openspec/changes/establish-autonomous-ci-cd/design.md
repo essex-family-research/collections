@@ -187,9 +187,14 @@ independent QA.
   `scripts/ci/configure-cloudflare-builds.mjs` (`--dry-run` first). It requires
   a Cloudflare API token and the GitHub repository connection. **Status
   (2026-12-29):** the Worker `collections` and the GitHub repository
-  connection exist — first production deploy verified live (version
-  `dd27b417-d0b1-44d0-b22b-33dce9c1934e`); `PRODUCTION_URL` remains unset
-  (pending Michael) so live verification is not yet active. The script
+  connection exist — every merge since PR #5 has deployed and been verified
+  live (health `commit=<merge SHA>` + homepage 200 for `2db939c`, `6507bb1`,
+  and `78f0fc6`; first deploy version `dd27b417-d0b1-44d0-b22b-33dce9c1934e`),
+  including a fully automated QA-required auto-merge of PR #6 with no human
+  merge click (`docs/ci/auto-merge-proof.md`); `PRODUCTION_URL` remains unset
+  (pending Michael) so the `production-verify` workflow is not yet active
+  (it fails closed on the variable alone; the App gets HTTP 403 on
+  repository variables). The script
   refuses to overwrite an unrelated active Worker and never creates paid
   resources.
 - No Preview Worker is created by default. Previews use Workers Builds preview
@@ -372,8 +377,11 @@ independent QA.
   QA-bot exact-SHA approval passing and self-approval/untrusted/stale-SHA
   failing. `michael-ai-agent[bot]` remains trusted because it can never
   approve its own PRs under that rule (GitHub also rejects self-approval with
-  HTTP 422). Still unverified: a live QA-bot approval exercising the gate on
-  a real PR.
+  HTTP 422). **Verified live (2026-12-29):** QA-bot exact-SHA approvals on
+  PR #4 and PR #6 exercise the gate, and PR #6's approval drove the auto-merge
+  all the way to the squash merge (`78f0fc6`, run 52488678407) with no human
+  merge click (`docs/ci/auto-merge-proof.md`). Still unverified: any live
+  external/fork PR reaching these guards (no fork test was performed).
 - **Cloudflare deploy race** → Workers Builds handles per-Worker build ordering;
   verification checks the deployed commit and refuses to declare success if a
   newer commit is expected.

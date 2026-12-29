@@ -58,12 +58,17 @@ security, and must fail closed when the scope of a change is unknown.
   `workflow_run` workflow (GitHub does not fire `check_suite` triggers for
   check suites created by GitHub Actions, so `check_suite` could never fire
   on our own CI); the Cloudflare Production Worker `collections` and the
-  Workers Builds connection now exist (first production deploy verified live
-  2026-12-29), but `PRODUCTION_URL` is still unset (pending Michael — the
-  App gets HTTP 403 `actions:read`) and production `/api/health` currently
-  reports `commit:"main"` instead of the deployed SHA (diagnosed; fix
-  planned — see `docs/ci/cloudflare-deployment.md`). The system must not
-  claim blocked or unverified capabilities as active.
+  Workers Builds connection now exist and every merge since PR #5 has
+  deployed and been verified live (health `commit=<merge SHA>` + homepage 200
+  for `2db939c`, `6507bb1`, `78f0fc6` on 2026-12-29), including a fully
+  automated QA-required auto-merge of PR #6 with no human merge click, but
+  `PRODUCTION_URL` is still unset (pending Michael — the App gets HTTP 403
+  `Resource not accessible by integration` on repository variables) so the
+  `production-verify` workflow fails closed on that variable alone, while
+  production `/api/health` now reports only the deployed hex SHA or `unknown`
+  (the earlier `commit:"main"` defect was diagnosed and the fail-closed fix
+  landed in PR #6 — see `docs/ci/cloudflare-deployment.md`). The system must
+  not claim blocked or unverified capabilities as active.
 
 ## Capabilities
 
