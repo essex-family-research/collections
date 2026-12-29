@@ -76,17 +76,17 @@
 - [x] 11.4 Extend `scripts/ci/rollback.mjs` with a guarded `--execute` path (credentials + explicit inputs + verified deployments-list ordering + decision-engine guards; dry-run default; deployments API shape marked UNVERIFIED) and unit tests for the new pure functions; verify `--readiness`, `--dry-run`, and `--help` still behave as documented
 - [x] 11.5 Update `docs/ci/github-settings.md`, `docs/ci/cloudflare-deployment.md`, `docs/ci/autonomous-workflow.md`, `docs/ci/overview.md`, `docs/ci/ci-pipeline.md`, `AGENTS.md`, and this change's proposal/design/specs with verified live state and the new chain
 - [ ] 11.6 Observe one live `workflow_run` auto-merge and one live review-triggered CI rerun after this change merges to `main` (both workflows activate only from the default branch)
-- [ ] 11.7 Owner one-time setup remains blocked: Production Worker `collections` + Cloudflare Workers Builds connection + `PRODUCTION_URL` (native auto-merge toggle optional and not requested)
+- [ ] 11.7 Owner one-time setup: Production Worker `collections` + Cloudflare Workers Builds connection — **done** (first production deploy verified live 2026-12-29: version `dd27b417-d0b1-44d0-b22b-33dce9c1934e`, `/api/health` + homepage 200; preview/non-production branch builds OFF per Michael's dashboard confirmation, not team-verified). **Remaining:** `PRODUCTION_URL` repository variable pending Michael (App gets HTTP 403 `actions:read`); native auto-merge toggle optional and not requested. See section 16 for the health `commit:"main"` follow-up
 
 ## 12. Round-2 hardening (cross-review fixes)
 
 - [x] 12.1 Delivery-policy auto-merge block: `DELIVERY_POLICY_PATTERNS`/`isDeliveryPolicyPath()` + `changedFiles` guard in `evaluateAutoMerge` (fail-closed when evidence missing), CLI paginated PR-files fetch (≤300, fail-closed), tests for workflow-touching blocked all-green, `scripts/ci` blocked, docs/src allowed; documented the bootstrap PR #1 merge as the owner-authorized manual exception. (Round 3 added the previously missing unit coverage for the CLI fetch itself — see 13.2.)
-- [x] 12.2 Trusted QA reviewer allowlist: `TRUSTED_QA_REVIEWERS` exported from `independent-qa.mjs`, enforced in both `evaluateIndependentQa` and `evaluateAutoMerge` (defense in depth), documented interim self-approval exception (`- QA-Session: independent`, bot only) + tests for random approver/bot↔human approvals/self-approval with and without the line; residual risk and second-QA-App recommendation documented in `docs/ci/github-settings.md`
+- [x] 12.2 Trusted QA reviewer allowlist: `TRUSTED_QA_REVIEWERS` exported from `independent-qa.mjs`, enforced in both `evaluateIndependentQa` and `evaluateAutoMerge` (defense in depth); self-approval is unconditionally blocked (author != reviewer, **no** interim exception — the former `- QA-Session: independent` exception and its `QA_SELF_APPROVAL_LOGIN`/`hasIndependentQaSessionLine` machinery were removed once the second QA identity joined the allowlist, see 12.7) + tests for random approver/bot↔human approvals/self-approval (bot, QA bot, human) and stale-SHA approvals; history of the interim exception and its removal documented in `docs/ci/github-settings.md`
 - [x] 12.3 Auto-merge CLI freshness: `gatherEvidence` re-fetches PR, check-runs, reviews, and files immediately before the merge call and re-decides; head-moved-since-the-triggering-`workflow_run` payload (guard `head-moved-since-trigger`; renamed from `head-moved-since-suite` in round 5) and `mergeable=null` block as exit-0 skips; exact-head-SHA check lookup kept and its empirical verification (PR #1 head `a1e1fc2`, 32 check-runs incl `quality-gate`) documented. (Round 3 strengthened `mergeable` to strictly `true` — see 13.3 — and added unit tests for `gatherEvidence` — see 13.4.)
 - [x] 12.4 Rollback execute hardening: `evaluateRollbackTarget` (stable version in evidence + active deployment = failed ref) required before POST, post-POST bounded `/api/health` poll via `verifyRollbackHealth` (injectable fetch; failure = exit 1, never re-run rollback; unset `PRODUCTION_URL` = reported unverified), test-mode guard (`ROLLBACK_TEST_MODE=true` + worker name containing `rollback-test`) — all unit-tested; dry-run stays the default and `--execute` was never run live
 - [x] 12.5 `verify-production.mjs` full-flow unit tests added (health commit match + homepage 200 smoke + fail-closed `PRODUCTION_URL` message); script already implemented both checks
 - [x] 12.6 Docs/OpenSpec/AGENTS/policy-manifest updated for 12.1–12.5 with implemented-vs-verified honesty; policy manifest regenerated (`policy-integrity --update`)
-- [ ] 12.7 Owner one-time setup to remove the interim QA exception: register a second QA GitHub App identity and add it to `TRUSTED_QA_REVIEWERS`
+- [x] 12.7 Owner one-time setup to remove the interim QA exception: second QA GitHub App **Michael-AI-QA** registered (app id `6445429`, slug `michael-ai-qa`, bot login `michael-ai-qa[bot]`, permissions contents:read/metadata:read/pull_requests:write, selected repositories = `collections` only — all verified live via the GitHub API on 2026-12-29) and added to `TRUSTED_QA_REVIEWERS` in `scripts/ci/independent-qa.mjs`; the interim self-approval exception (`QA_SELF_APPROVAL_LOGIN`, `hasIndependentQaSessionLine`, `- QA-Session: independent`) removed from `independent-qa.mjs` and `auto-merge.mjs`, tests updated (QA-bot exact-SHA approval passes; bot/QA-bot/human self-approval fails; untrusted reviewer fails; stale SHA fails), docs/OpenSpec/AGENTS updated. **Unverified:** a live `michael-ai-qa[bot]` approval on a real PR satisfying the gate and auto-merge — observed only after this change merges and the next QA-required PR is reviewed
 
 ## 13. Round-3 hardening (independent-QA FAIL findings)
 
@@ -229,6 +229,40 @@ yet been observed live (the workflow activates only after it lands on
   provenance, and the end-to-end `main()` flow are now unit-verified with
   injected fetch; a LIVE merge and a live review-triggered rerun remain
   unobserved); policy manifest regenerated.
+
+## 16. Production deploy status + health commit diagnosis (follow-up round, docs only)
+
+- [x] 16.1 Status corrected across `docs/ci/*` and this change: Workers
+  Builds connected and first production deploy **verified live** (version
+  `dd27b417-d0b1-44d0-b22b-33dce9c1934e`, `/api/health` + homepage 200,
+  coordinator-verified 2026-12-29); previous "Worker missing / Builds 403 /
+  deployment blocked on dashboard" statements replaced. Preview/non-production
+  branch builds recorded as OFF **per Michael's dashboard confirmation, not
+  team-verified** (Builds API still 403 without `workers-ci.read`). No health
+  or code behavior changed in this round.
+- [x] 16.2 Health `commit:"main"` root cause diagnosed with local
+  reproduction: `src/pages/api/health.ts:10` inlines
+  `import.meta.env.PUBLIC_COMMIT_SHA` at build time (no runtime env read; no
+  `"main"` fallback exists anywhere in the repo — verified by building with
+  the value set/unset/empty: literal sha / `"unknown"` / `""`). Production's
+  `"main"` therefore came from the build-container value of
+  `PUBLIC_COMMIT_SHA` (either `$WORKERS_CI_COMMIT_SHA` expanding to `main` or
+  dashboard command/variable drift from the documented
+  `PUBLIC_COMMIT_SHA=$WORKERS_CI_COMMIT_SHA npm run build`); **which one is
+  unverified** — Builds API 403, owner must read Worker → Settings → Build.
+  Full write-up: `docs/ci/cloudflare-deployment.md` "Known issue" section.
+- [x] 16.3 `production-verify` commit-mismatch verdict recorded: it **would
+  fail closed** (`.github/workflows/production-verify.yml:42` passes
+  `EXPECTED_COMMIT_SHA`; `scripts/ci/verify-production.mjs:52` reports
+  `commit mismatch: expected <sha>, got main` → exit 1), as would the
+  post-`--execute` rollback health poll (same `validateHealth`). Recommended
+  order: health fix first, then `PRODUCTION_URL`.
+- [ ] 16.4 Follow-up QA-required PR (NOT this Critical PR): implement the
+  planned health fix — pure commit-resolution helper (hex SHA only, else
+  `unknown`), CI build guard `scripts/ci/assert-commit-sha.mjs`, unit tests,
+  then verify `production-verify` reports the pushed main SHA after deploy.
+- [ ] 16.5 Owner: set `PRODUCTION_URL` (pending Michael) and confirm the
+  effective Workers Builds command/variables (closes 16.2).
 
 ## Workflow follow-up
 
