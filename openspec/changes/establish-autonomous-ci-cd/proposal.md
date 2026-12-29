@@ -42,9 +42,11 @@ security, and must fail closed when the scope of a change is unknown.
 - Harden autonomous merge and recovery: auto-merge **never merges
   delivery-policy PRs** (`.github/**`, `scripts/ci/**`, deploy/config files —
   even all-green, with fail-closed changed-file evidence), requires the
-  `TRUSTED_QA_REVIEWERS` allowlist for QA approvals (one documented interim
-  self-approval exception for the QA bot), and re-fetches all evidence
-  immediately before merging. Rollback `--execute` verifies its target in the
+  `TRUSTED_QA_REVIEWERS` allowlist for QA approvals (`michael-ai-agent[bot]`,
+  `Keepgoing-30`, `michael-ai-qa[bot]`; self-approval is unconditionally
+  blocked — the former interim `- QA-Session: independent` exception was
+  removed once the second QA identity was registered), and re-fetches all
+  evidence immediately before merging. Rollback `--execute` verifies its target in the
   deployments evidence, supports a `rollback-test`-only test mode, and polls
   `/api/health` after execution without ever looping a second rollback.
 - Add a **nightly Full CI** and a weekly maintenance review checklist.

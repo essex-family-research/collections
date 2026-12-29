@@ -40,7 +40,7 @@ workflow run), and — when the classifier required
 independent QA — an authenticated APPROVED review on that same SHA by a
 reviewer in `TRUSTED_QA_REVIEWERS` distinct from the author, read across all
 review pages with a fail-closed cap (see the
-allowlist and interim exception below). External/fork PRs are **never**
+allowlist below; self-approval never counts). External/fork PRs are **never**
 auto-merged; the squash `commit_title`/`commit_message` are built only from
 the PR number and head SHA (no author-controlled text or trailers), and a
 failed post-merge `production-verify` dispatch alerts and exits nonzero
@@ -78,21 +78,49 @@ inert anyway until the workflow file exists on `main`.
 ## Trusted QA reviewer allowlist
 
 Independent QA approvals count only when the authenticated reviewer is in
-`TRUSTED_QA_REVIEWERS` (`michael-ai-agent[bot]`, `Keepgoing-30`), matches the
+`TRUSTED_QA_REVIEWERS` (`michael-ai-agent[bot]`, `Keepgoing-30`,
+`michael-ai-qa[bot]`), matches the
 attestation's `- Reviewer:` line, approved the exact head SHA, and is distinct
 from the PR author. A random public approver never counts — even if the PR
 body names them (the body is author-editable and is only a record).
 
-**Interim self-approval exception (documented residual risk):** while a single
-QA identity exists, `michael-ai-agent[bot]` may approve its own PR only when
-the attestation contains the line `- QA-Session: independent` with the exact
-commit/verdict/reviewer match. Any other self-approval is blocked. This means
-for bot-authored High/Critical PRs the QA identity is not fully independent of
-the author. **Recommended one-time owner setup to remove the exception:**
-register a second QA GitHub App (or machine user) identity, add it to
-`TRUSTED_QA_REVIEWERS` in `scripts/ci/independent-qa.mjs`, and drop the
-exception. Until then the exception is the only path by which a bot-authored
-PR can satisfy QA.
+**Self-approval is blocked unconditionally: author must differ from reviewer,
+with no exception.** The former interim self-approval exception (author ==
+reviewer == `michael-ai-agent[bot]` with `- QA-Session: independent` in the
+attestation) was **removed** in the PR that added the second QA identity
+below; `hasIndependentQaSessionLine`/`QA_SELF_APPROVAL_LOGIN` no longer exist
+in `scripts/ci/independent-qa.mjs`, and a leftover `- QA-Session:` line in the
+body grants nothing.
+
+**Why `michael-ai-agent[bot]` stays trusted after the exception removal:**
+its membership can never satisfy QA on its own PRs — the unconditional
+author != reviewer rule fails that path, and GitHub independently rejects it
+(HTTP 422 "Can not approve your own pull request", empirically observed on
+PR #2 — see [auto-merge-proof](auto-merge-proof.md)). It remains useful and
+safe only for approving PRs authored by others (e.g. `Keepgoing-30`).
+
+**Second QA identity — implemented (verified live via GitHub API, 2026-12-29):**
+
+- GitHub App **Michael-AI-QA**: app id `6445429`, slug `michael-ai-qa`,
+  bot login `michael-ai-qa[bot]`;
+- permissions: `contents: read`, `metadata: read`, `pull_requests: write`
+  (read is enough to review; write on pull_requests submits the APPROVED
+  review; no contents write, no administration — no bypass possible);
+- installed on the `essex-family-research` org with **selected repositories =
+  `collections` only** (`/installation/repositories` returns exactly
+  `essex-family-research/collections`);
+- key material lives only in the operator's `~/.config/github-app/` outside
+  this repository; no secrets are committed.
+
+**Status honesty:** the allowlist membership and the exception removal are
+implemented and unit-verified (`tests/unit/independent-qa.test.mjs`,
+`tests/unit/auto-merge.test.mjs`). A **live** `michael-ai-qa[bot]` approval
+satisfying the gate/auto-merge on a real PR is **not yet verified** — that is
+observed when the next QA-required PR is reviewed by the bot. Independent of
+this, **production deployment remains blocked** (Workers Builds owner setup on
+the Michael dashboard; `production-verify` fails closed without
+`PRODUCTION_URL`) — see [cloudflare-deployment](cloudflare-deployment.md) and
+[autonomous-workflow](autonomous-workflow.md).
 
 ## Freshness of merge evidence
 

@@ -59,9 +59,9 @@
  *          stale approvals on other SHAs never count; approvers outside the
  *          allowlist never count). Reviews are read across ALL pages with a
  *          fail-closed cap (paginate.mjs).
- *          The one documented interim exception: author == reviewer ==
- *          michael-ai-agent[bot] when the attestation carries
- *          `- QA-Session: independent` (see independent-qa.mjs).
+ *          Self-approval is blocked unconditionally (author != reviewer,
+ *          no interim exception — a second QA identity, michael-ai-qa[bot],
+ *          exists; see independent-qa.mjs).
  *   6. mergeable_state is exactly `clean` and mergeable is strictly `true`
  *      (GitHub still computing mergeability — `mergeable=null` — as well as
  *      `false` or an absent/undefined value all fail closed).
@@ -98,8 +98,6 @@ import {
   latestDecisiveReviews,
   findBlockingChangesRequested,
   isTrustedQaReviewer,
-  hasIndependentQaSessionLine,
-  QA_SELF_APPROVAL_LOGIN,
   TRUSTED_QA_REVIEWERS,
 } from "./independent-qa.mjs";
 import { collectPages, PER_PAGE } from "./paginate.mjs";
@@ -499,9 +497,8 @@ export function evaluateAutoMerge(input = {}) {
     // TRUSTED_QA_REVIEWERS who is distinct from the author. The latest
     // decisive review per reviewer wins (a dismissal or changes-requested
     // revokes an earlier approval). A random public approver never counts,
-    // even if the PR body names them. Interim exception (mirrors
-    // independent-qa.mjs): author == reviewer == the QA bot only when the
-    // attestation carries `- QA-Session: independent`.
+    // even if the PR body names them. Self-approval never counts (mirrors
+    // independent-qa.mjs — no interim exception remains).
     if (qaRequired) {
       const reviews = input.reviews;
       if (!Array.isArray(reviews)) {
@@ -526,11 +523,6 @@ export function evaluateAutoMerge(input = {}) {
           );
         }
         const authorLower = String(author ?? "").toLowerCase();
-        const selfQaException =
-          authorLower === QA_SELF_APPROVAL_LOGIN.toLowerCase() &&
-          hasIndependentQaSessionLine(
-            typeof pr.body === "string" ? pr.body : null,
-          );
         const approval = latestDecisiveReviews(reviews).find((review) => {
           const login = review?.user?.login?.toLowerCase();
           if (
@@ -542,10 +534,9 @@ export function evaluateAutoMerge(input = {}) {
           ) {
             return false;
           }
-          if (login !== authorLower) return true;
-          return (
-            login === QA_SELF_APPROVAL_LOGIN.toLowerCase() && selfQaException
-          );
+          // Self-approval is blocked unconditionally: the reviewer must
+          // differ from the PR author.
+          return login !== authorLower;
         });
         if (!approval) {
           const staleApproved = (reviews ?? []).find(
@@ -573,7 +564,7 @@ export function evaluateAutoMerge(input = {}) {
                 ? "latest decisive review is dismissed or changes-requested — approval revoked"
                 : untrustedApprover
                   ? "approval on the exact head SHA is from a reviewer outside TRUSTED_QA_REVIEWERS — never counts, even if named in the PR body"
-                  : "no authenticated APPROVED review on the exact head SHA by a trusted QA reviewer distinct from the author (self-approval blocked unless the documented interim exception applies)",
+                  : "no authenticated APPROVED review on the exact head SHA by a trusted QA reviewer distinct from the author — self-approval is always blocked",
           );
         }
       }

@@ -12,14 +12,18 @@
  * reviewed commit, and the findings, and must name the same reviewer that
  * GitHub recorded.
  *
- * Interim self-approval exception: while only one QA identity exists, the
- * author may equal the reviewer only when both are `michael-ai-agent[bot]`
- * AND the attestation contains the line `- QA-Session: independent` with the
- * exact commit/verdict/reviewer match already required above. Any other
- * self-approval — and any approver outside the allowlist, even if the PR
- * body names them — fails closed. Recommended one-time setup to remove this
- * exception: register a second QA GitHub App identity and add it to
- * TRUSTED_QA_REVIEWERS (see docs/ci/github-settings.md).
+ * Self-approval is blocked unconditionally: the approving reviewer must be
+ * a trusted QA reviewer AND distinct from the PR author. The former interim
+ * self-approval exception (author == reviewer == `michael-ai-agent[bot]`
+ * with `- QA-Session: independent` in the attestation) was removed once the
+ * second QA identity, `michael-ai-qa[bot]` (Michael-AI-QA GitHub App,
+ * app id 6445429, slug `michael-ai-qa`), was added to TRUSTED_QA_REVIEWERS.
+ * `michael-ai-agent[bot]` stays trusted because it can never approve its own
+ * PRs under the author != reviewer rule (GitHub also rejects self-approval
+ * outright: HTTP 422 "Can not approve your own pull request"), so its
+ * membership only lets it approve PRs authored by others. Any approver
+ * outside the allowlist — even if the PR body names them — fails closed
+ * (see docs/ci/github-settings.md).
  *
  * Required PR-body format:
  *
@@ -58,35 +62,13 @@ const REPO_ROOT = path.resolve(
 export const TRUSTED_QA_REVIEWERS = Object.freeze([
   "michael-ai-agent[bot]",
   "Keepgoing-30",
+  "michael-ai-qa[bot]",
 ]);
-
-/**
- * The single identity permitted to self-approve under the documented interim
- * exception (author == reviewer == this login, plus `- QA-Session: independent`
- * in the attestation). Every other self-approval is blocked.
- */
-export const QA_SELF_APPROVAL_LOGIN = "michael-ai-agent[bot]";
 
 export function isTrustedQaReviewer(login) {
   if (typeof login !== "string" || login.length === 0) return false;
   const lower = login.toLowerCase();
   return TRUSTED_QA_REVIEWERS.some((trusted) => trusted.toLowerCase() === lower);
-}
-
-/**
- * Whether the PR-body Independent QA section records an independent session
- * (`- QA-Session: independent`). The body is author-editable, so this line
- * never satisfies the gate alone — it only unlocks the interim self-approval
- * exception for QA_SELF_APPROVAL_LOGIN, where the authenticated review on the
- * exact head SHA remains the trusted evidence.
- */
-export function hasIndependentQaSessionLine(body) {
-  const section =
-    typeof body === "string" ? extractSection(body, "Independent QA") : null;
-  if (section === null) return false;
-  return /(?:^|\n)[ \t]*[-*][ \t]*QA-Session[ \t]*:[ \t]*independent[ \t]*(?=\n|$)/i.test(
-    section,
-  );
 }
 
 export const REQUIRED_DOCS = Object.freeze([
@@ -287,9 +269,6 @@ export function evaluateIndependentQa(input = {}) {
   }
 
   const author = (input.prAuthor ?? "").toLowerCase();
-  const selfQaException =
-    author === QA_SELF_APPROVAL_LOGIN.toLowerCase() &&
-    hasIndependentQaSessionLine(body);
 
   // Cross-reviewer revocation: the LATEST decisive review of ANY reviewer
   // being CHANGES_REQUESTED blocks the gate even while a trusted approval
@@ -319,10 +298,10 @@ export function evaluateIndependentQa(input = {}) {
     // Trusted-reviewer allowlist: a random approver — even one named in the
     // author-editable PR body — never satisfies the gate.
     if (!isTrustedQaReviewer(login)) return false;
-    if (login !== author) return true;
-    // Interim exception: only the QA bot may self-approve, and only when the
-    // attestation records an independent QA session on this exact commit.
-    return login === QA_SELF_APPROVAL_LOGIN.toLowerCase() && selfQaException;
+    // Self-approval is blocked unconditionally: the reviewer must differ
+    // from the PR author. (No interim exception remains; a second QA
+    // identity — michael-ai-qa[bot] — now exists for bot-authored PRs.)
+    return login !== author;
   });
   if (!approval) {
     const namedTrusted = isTrustedQaReviewer(
@@ -334,7 +313,7 @@ export function evaluateIndependentQa(input = {}) {
       reviewer: reviewerLine,
       reviewedCommit: reviewed,
       why: namedTrusted
-        ? "no authenticated APPROVED GitHub review on the exact head commit by a trusted QA reviewer distinct from the PR author (self-approval is blocked unless the documented interim exception applies)"
+        ? "no authenticated APPROVED GitHub review on the exact head commit by a trusted QA reviewer distinct from the PR author — self-approval is always blocked"
         : "no authenticated APPROVED GitHub review on the exact head commit by a reviewer in TRUSTED_QA_REVIEWERS — approvers outside the allowlist never satisfy the gate, even when named in the PR body",
     };
   }

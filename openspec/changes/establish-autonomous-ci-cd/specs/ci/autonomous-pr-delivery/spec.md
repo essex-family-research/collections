@@ -211,9 +211,9 @@ count; absent or unverifiable review evidence fails closed.
 - **WHEN** independent QA is required and the approval on the exact head SHA is from a reviewer outside the trusted allowlist, even if the PR body names that reviewer
 - **THEN** auto-merge is skipped with a QA-approval reason
 
-#### Scenario: Bot self-approval requires the documented exception
-- **WHEN** the PR author and the approving reviewer are both the QA bot identity and the attestation contains `- QA-Session: independent` with the exact commit/verdict/reviewer match
-- **THEN** the approval counts; any other self-approval blocks auto-merge
+#### Scenario: Self-approval never counts (no interim exception)
+- **WHEN** the PR author and the approving reviewer are the same identity (including any QA bot identity such as `michael-ai-agent[bot]` or `michael-ai-qa[bot]`), even when the attestation contains `- QA-Session: independent` with the exact commit/verdict/reviewer match
+- **THEN** the approval does not count and auto-merge is skipped — author must differ from reviewer unconditionally; the second QA identity `michael-ai-qa[bot]` satisfies QA for bot-authored PRs instead
 
 ### Requirement: Latest decisive review governs; any changes-requested blocks
 The independent-QA gate and auto-merge SHALL order review evidence

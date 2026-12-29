@@ -277,12 +277,13 @@ independent QA.
   classifier required independent QA (derived from the `independent-qa`
   check-run) — the latest decisive review per reviewer is APPROVED on that
   exact SHA by a reviewer in `TRUSTED_QA_REVIEWERS` (`michael-ai-agent[bot]`,
-  `Keepgoing-30`) and distinct from the author, read across **all review
+  `Keepgoing-30`, `michael-ai-qa[bot]`) and distinct from the author —
+  self-approval is blocked unconditionally (the former interim exception,
+  author == reviewer == `michael-ai-agent[bot]` with
+  `- QA-Session: independent` in the attestation, was removed once the second
+  QA identity joined the allowlist) — read across **all review
   pages** via the shared bounded `collectPages` helper (`scripts/ci/paginate.mjs`,
-  fail-closed cap), with one documented interim
-  exception: author == reviewer == `michael-ai-agent[bot]` only when the
-  attestation contains `- QA-Session: independent` plus the exact
-  commit/verdict/reviewer match. Empirical verification (2026-12-28): PR #1's
+  fail-closed cap). Empirical verification (2026-12-28): PR #1's
   check-runs are attached to its exact head SHA `a1e1fc2` (32 check-runs
   including `quality-gate`), confirming the exact-head-SHA lookup is the
   correct anchor. Freshness: the CLI re-fetches the PR, check-runs, reviews,
@@ -349,14 +350,21 @@ independent QA.
   anchored on the default-branch `workflow_run` workflow, which GitHub never
   runs from PR code, and auto-merge additionally refuses any PR touching a
   delivery-policy path (`DELIVERY_POLICY_PATTERNS`), even all-green.
-- **Single QA identity (interim self-approval exception)** → Until a second
-  QA identity exists, bot-authored High/Critical PRs rely on the documented
-  `- QA-Session: independent` exception, so author and reviewer can be the
-  same identity. Mitigation: the authenticated review on the exact head SHA
-  is still required and unit-tested, the exception is scoped to one login and
-  one attestation line, and the recommended one-time owner setup is to
-  register a second QA GitHub App identity and add it to
-  `TRUSTED_QA_REVIEWERS`, after which the exception can be removed.
+- **Single QA identity (interim self-approval exception) — RESOLVED 2026-12-29**
+  → While only one QA identity existed, bot-authored High/Critical PRs relied
+  on the documented `- QA-Session: independent` exception, so author and
+  reviewer could be the same identity. That residual risk is **closed**: the
+  second QA GitHub App **Michael-AI-QA** (app id `6445429`, slug
+  `michael-ai-qa`, bot `michael-ai-qa[bot]`, perms
+  contents:read/metadata:read/pull_requests:write, selected repo =
+  `collections` only) was registered, added to `TRUSTED_QA_REVIEWERS`, and
+  the exception was removed — author != reviewer is now unconditional in both
+  `evaluateIndependentQa` and `evaluateAutoMerge`, with unit tests covering
+  QA-bot exact-SHA approval passing and self-approval/untrusted/stale-SHA
+  failing. `michael-ai-agent[bot]` remains trusted because it can never
+  approve its own PRs under that rule (GitHub also rejects self-approval with
+  HTTP 422). Still unverified: a live QA-bot approval exercising the gate on
+  a real PR.
 - **Cloudflare deploy race** → Workers Builds handles per-Worker build ordering;
   verification checks the deployed commit and refuses to declare success if a
   newer commit is expected.
