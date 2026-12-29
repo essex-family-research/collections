@@ -204,7 +204,7 @@ export function evaluateIndependentQa(input = {}) {
       review.state === "APPROVED" &&
       review.commit_id?.toLowerCase() === headSha.toLowerCase() &&
       login !== author &&
-      reviewerLine.toLowerCase().includes(login)
+      reviewerLine.split(/\s+/)[0].toLowerCase() === login
     );
   });
   if (!approval) {

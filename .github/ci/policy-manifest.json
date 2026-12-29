@@ -10,7 +10,7 @@
     "scripts/ci/classify-risk.mjs": "2d7cb6c086707c35ff660ab08bb5ad457bb7b8981b3760836f1e17cdad7a32e6",
     "scripts/ci/collect-failure.mjs": "4987c497529dc359aa330e7be8b40c2886b310c421f78fdbe58cc13b60649b8e",
     "scripts/ci/configure-cloudflare-builds.mjs": "3c018632e9bf6184b6738722a66c8d07a7cc4a9bbb860df197c59ab1e33a77b6",
-    "scripts/ci/independent-qa.mjs": "d09f2d3072f6b9878c99f6f85e6c3f451d172d0566b61d74989018818d0047bc",
+    "scripts/ci/independent-qa.mjs": "21f763eddfc42a076a33b964577bd6fcc8f24468a7af515e0b244040dd1cb56b",
     "scripts/ci/merge-pr.mjs": "98a7b2ae4c807ca3aa8cd3de9e85a7e026b3561f87f37801b718558258eca92e",
     "scripts/ci/policy-integrity.mjs": "8e65d05f47e50b4c7efba16aabc26f0715277f223fe2070e4f326e0146281048",
     "scripts/ci/risk-engine.mjs": "db69ed3963f3673ef44feee3829f108276d9c6990712a2dbe52cca532113376d",

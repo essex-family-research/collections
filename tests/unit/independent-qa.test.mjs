@@ -14,7 +14,7 @@ const cli = path.join(repoRoot, "scripts", "ci", "independent-qa.mjs");
 const HEAD = "abc1234def567890000000000000000000000000";
 
 function body({
-  reviewer = "qa-agent (independent)",
+  reviewer = "qa-agent (independent QA agent)",
   verdict = "PASS",
   commit = HEAD,
 } = {}) {
