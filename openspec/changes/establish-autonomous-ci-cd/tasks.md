@@ -261,8 +261,37 @@ yet been observed live (the workflow activates only after it lands on
   planned health fix — pure commit-resolution helper (hex SHA only, else
   `unknown`), CI build guard `scripts/ci/assert-commit-sha.mjs`, unit tests,
   then verify `production-verify` reports the pushed main SHA after deploy.
+  **Partial:** the helper + unit tests are delivered by this PR (16.6);
+  still open — the `scripts/ci/assert-commit-sha.mjs` build guard (kept out
+  of this PR's scope deliberately) and the post-deploy `production-verify`
+  run (blocked on 16.5 / `PRODUCTION_URL`).
 - [ ] 16.5 Owner: set `PRODUCTION_URL` (pending Michael) and confirm the
   effective Workers Builds command/variables (closes 16.2).
+- [x] 16.6 Health fail-closed fix implemented in this PR (the 16.4
+  follow-up, minus the build guard): pure `resolveCommit`
+  (`src/lib/commit.mjs`, JSDoc-typed; importable from `health.ts` under
+  `astro check` and from `node --test`) — only a lowercase-normalized hex
+  SHA (7–40 chars) is reported; `"main"`, `""`, `undefined`/`null`,
+  non-hex text, and 41+-char hex all resolve to `unknown` — used by
+  `src/pages/api/health.ts` on `PUBLIC_COMMIT_SHA`, with unit tests
+  `tests/unit/health-commit.test.mjs`. Local gates: typecheck 0 errors,
+  unit 323/323, build OK, integration 4/4, `openspec validate --all
+  --strict` 1/1. Build-artifact + runtime proof: `PUBLIC_COMMIT_SHA=main
+  npm run build` inlines `var COMMIT = resolveCommit("main")` (the old
+  `var COMMIT = "main"` cannot be produced) and the built preview server
+  reports `commit:"unknown"`; a full-SHA build round-trips that SHA at
+  runtime. Production behavior of the fix is unverified until it merges and
+  Workers Builds deploys (16.4/16.5).
+- [x] 16.7 Live status re-observed 2026-12-29 (read-only API/HTTP):
+  production `/api/health` reports `commit =
+  2db939cf6dc05297740076860357b1ca6a106f6a` (current main SHA) with
+  homepage 200 — the first deploy's `"main"` is no longer served;
+  `michael-ai-qa[bot]` APPROVED reviews exist on the exact heads of PR #5
+  (`3adf1b21`; merged by `Keepgoing-30`, not by `auto-merge.mjs`) and PR #4
+  (open, `ef54d8a2`); `PRODUCTION_URL` still returns HTTP 403 for the App
+  (pending Michael) so `production-verify` keeps failing closed until set;
+  preview builds OFF remains Michael-confirmed, not team-verified (Builds
+  API 403 unchanged).
 
 ## Workflow follow-up
 
