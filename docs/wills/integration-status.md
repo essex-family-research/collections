@@ -21,9 +21,14 @@ Wills database check. These results do not establish production readiness.
    role checks, R2 access, range/HEAD behavior, and same-host routing in the
    owning platform repo. Verify with a real member and anonymous session.
 3. **Cloudflare production setup.** The local bundle dry-run lists `SESSION`,
-   `IMAGES`, and `ASSETS`; it does not establish the Wills Neon binding. Verify
-   scoped secret/config wiring, distributed public-search rate limits, domain
-   routing, CSP, Workers Builds, and private media access on the target account.
+   `IMAGES`, and `ASSETS`; it does not establish the Wills Neon binding. Both
+   Wills public APIs return uncached 503 by default, even if a database URL is
+   configured. Keep `WILLS_PUBLIC_CATALOGUE_ENABLED` unset in Production until
+   the owner verifies scoped DB read access and private-key denial on dev,
+   distributed public-search rate limits, domain routing, CSP, Workers Builds,
+   and private media access on the target account; then set it to exactly
+   `true` only as part of the separately approved release. The isolate limiter
+   alone is not sufficient for public traffic.
 4. **Delivery gates.** The repository's High/Critical independent QA currently
    fails closed; protected `main`, Auto-Merge, and Cloudflare deployment setup
    remain unverified per `docs/ci/overview.md`. Keep release tasks open until
