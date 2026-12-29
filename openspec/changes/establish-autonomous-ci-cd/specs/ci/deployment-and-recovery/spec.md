@@ -118,8 +118,10 @@ unverifiable, or contradictory evidence MUST block the rollback.
 
 ### Requirement: Post-rollback verification without looping
 After a rollback mutation, when the production URL is configured, the system
-SHALL poll the health endpoint with bounded attempts until the reported commit
-equals the stable sha. Verification failure MUST exit with an error and MUST
+SHALL poll the health endpoint with bounded attempts until the full health
+contract passes — the production-verification checks for HTTP status, service
+identity, and version, plus commit equal to the stable sha.
+Verification failure MUST exit with an error and MUST
 NOT trigger another rollback. With no production URL the result SHALL be
 reported as unverified rather than claimed successful.
 

@@ -50,13 +50,16 @@ Collections uses a risk-adaptive, self-healing delivery pipeline. Full details l
 - Auto-merge automation (`.github/workflows/auto-merge.yml` +
   `scripts/ci/auto-merge.mjs`) is fail-closed: external/fork PRs are NEVER
   auto-merged; only PRs from `TRUSTED_AUTHORS` targeting `main`, non-draft,
-  with `mergeable_state=clean` (and `mergeable` not null) and the trusted
+  with `mergeable_state=clean` and `mergeable` strictly `true` (null, false,
+  or absent block) and the trusted
   `quality-gate` check-run successful on the exact head SHA may merge. PR,
   check-runs, reviews, and changed files are re-fetched immediately before
-  the merge call; any drift (moved head, `mergeable=null`) skips.
+  the merge call; any drift (moved head, `mergeable` not `true`) skips.
 - **Critical delivery-policy PRs are NEVER auto-merged**, even when all
   checks are green: any change touching `.github/**`, `scripts/ci/**`,
-  `openspec/config.yaml`, `cloudflare.config.ts`, or `astro.config.mjs/ts`
+  `openspec/config.yaml`, `cloudflare.config.ts/js/mjs`, `astro.config.mjs/ts`,
+  or `wrangler*.{toml,json,jsonc}` — including *renames* of those files, since
+  the changed-file evidence carries each file's `previous_filename`
   (fail-closed if the changed-file list is unverifiable or exceeds 300 files)
   must go through the owner-authorized manual merge with Critical review and
   independent QA. The bootstrap PR #1 merge is that documented owner-authorized

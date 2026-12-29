@@ -80,13 +80,61 @@
 
 ## 12. Round-2 hardening (cross-review fixes)
 
-- [x] 12.1 Delivery-policy auto-merge block: `DELIVERY_POLICY_PATTERNS`/`isDeliveryPolicyPath()` + `changedFiles` guard in `evaluateAutoMerge` (fail-closed when evidence missing), CLI paginated PR-files fetch (≤300, fail-closed), tests for workflow-touching blocked all-green, `scripts/ci` blocked, docs/src allowed; documented the bootstrap PR #1 merge as the owner-authorized manual exception
+- [x] 12.1 Delivery-policy auto-merge block: `DELIVERY_POLICY_PATTERNS`/`isDeliveryPolicyPath()` + `changedFiles` guard in `evaluateAutoMerge` (fail-closed when evidence missing), CLI paginated PR-files fetch (≤300, fail-closed), tests for workflow-touching blocked all-green, `scripts/ci` blocked, docs/src allowed; documented the bootstrap PR #1 merge as the owner-authorized manual exception. (Round 3 added the previously missing unit coverage for the CLI fetch itself — see 13.2.)
 - [x] 12.2 Trusted QA reviewer allowlist: `TRUSTED_QA_REVIEWERS` exported from `independent-qa.mjs`, enforced in both `evaluateIndependentQa` and `evaluateAutoMerge` (defense in depth), documented interim self-approval exception (`- QA-Session: independent`, bot only) + tests for random approver/bot↔human approvals/self-approval with and without the line; residual risk and second-QA-App recommendation documented in `docs/ci/github-settings.md`
-- [x] 12.3 Auto-merge CLI freshness: `gatherEvidence` re-fetches PR, check-runs, reviews, and files immediately before the merge call and re-decides; head-moved-since-`check_suite` and `mergeable=null` block as exit-0 skips; exact-head-SHA check lookup kept and its empirical verification (PR #1 head `a1e1fc2`, 32 check-runs incl `quality-gate`) documented
+- [x] 12.3 Auto-merge CLI freshness: `gatherEvidence` re-fetches PR, check-runs, reviews, and files immediately before the merge call and re-decides; head-moved-since-`check_suite` and `mergeable=null` block as exit-0 skips; exact-head-SHA check lookup kept and its empirical verification (PR #1 head `a1e1fc2`, 32 check-runs incl `quality-gate`) documented. (Round 3 strengthened `mergeable` to strictly `true` — see 13.3 — and added unit tests for `gatherEvidence` — see 13.4.)
 - [x] 12.4 Rollback execute hardening: `evaluateRollbackTarget` (stable version in evidence + active deployment = failed ref) required before POST, post-POST bounded `/api/health` poll via `verifyRollbackHealth` (injectable fetch; failure = exit 1, never re-run rollback; unset `PRODUCTION_URL` = reported unverified), test-mode guard (`ROLLBACK_TEST_MODE=true` + worker name containing `rollback-test`) — all unit-tested; dry-run stays the default and `--execute` was never run live
 - [x] 12.5 `verify-production.mjs` full-flow unit tests added (health commit match + homepage 200 smoke + fail-closed `PRODUCTION_URL` message); script already implemented both checks
 - [x] 12.6 Docs/OpenSpec/AGENTS/policy-manifest updated for 12.1–12.5 with implemented-vs-verified honesty; policy manifest regenerated (`policy-integrity --update`)
 - [ ] 12.7 Owner one-time setup to remove the interim QA exception: register a second QA GitHub App identity and add it to `TRUSTED_QA_REVIEWERS`
+
+## 13. Round-3 hardening (independent-QA FAIL findings)
+
+All items verified by local gates only (`test:unit`, `typecheck`, `build`,
+`bundle:validate`, `openspec:validate`); no commit/push was made in this
+round per the task instructions, and none of the fixed behavior has yet been
+observed live.
+
+- [x] 13.1 Rename bypass (Critical): `parseUnifiedDiff` routes the rename/copy
+  OLD path (`rename from`/`copy from` fallback for content-identical renames,
+  plus the `---` header) through risk classification, and
+  `fetchPullRequestFiles` includes `previous_filename` in the changed-file
+  evidence — renaming `.github/workflows/ci.yml` or `cloudflare.config.ts`
+  away now classifies Critical + independentQa and blocks auto-merge.
+  Tests: rename/copy classification in `classify-risk.test.mjs`
+  (workflow-away, config-away, copy, and a Low rename control) and
+  `previous_filename` + rename-away block in `auto-merge.test.mjs`.
+- [x] 13.2 CLI evidence coverage (Medium): unit tests now exercise
+  `fetchPullRequestFiles` (multi-page pagination, `previous_filename`,
+  >300 fail-closed, non-array/HTTP/network failure), `gatherEvidence`
+  (head-moved-since-suite, changed-file fetch failure, hard network failure,
+  all-page review reads when QA is required, no review fetch when not), and
+  the `dispatchProductionVerify` payload shape (`{ref:"main",
+  inputs:{commit}}`, exported for testing). Docs/tasks wording corrected to
+  state exactly what is and is not covered (the end-to-end `main()` merge
+  flow and live `check_suite` remain unverified).
+- [x] 13.3 Reviews pagination (High): shared fail-closed bounded collector
+  `scripts/ci/paginate.mjs` (`collectPages`, 100/page, 10-page/1000-item cap,
+  error when exceeded) used by both `independent-qa.mjs`
+  (`fetchReviewEvidence`, fetch injectable) and `auto-merge.mjs`
+  (`gatherEvidence`). Tests: pure `paginate.test.mjs` + mocked-fetch tests in
+  `independent-qa.test.mjs` and `auto-merge.test.mjs`.
+- [x] 13.4 Mergeable fail-open (Medium): `evaluateAutoMerge` and the
+  pre-merge re-fetch now require `mergeable === true` (`null` → pending guard,
+  `false`/absent → `mergeable-not-true` guard). Test fixture includes
+  `mergeable: true`; absent/undefined/`false` blocked tests added.
+- [x] 13.5 Rollback health (Low): `verifyRollbackHealth` reuses
+  `requestJson`/`validateHealth` from `verify-production.mjs` (HTTP status,
+  service identity, present version, timeout-bounded fetch) in addition to
+  the commit match. Tests updated to the full health contract + new
+  service/version/status/fetch-error cases.
+- [x] 13.6 `production-verify.yml` passes the commit input via the
+  `EXPECTED_COMMIT_SHA` env var; no GitHub expression is interpolated into
+  the `run` script.
+- [x] 13.7 Delivery-policy patterns extended with `cloudflare.config.js/mjs`
+  and `wrangler*.{toml,json,jsonc}` (+ tests).
+- [x] 13.8 Policy manifest regenerated; docs/OpenSpec/AGENTS/ledger updated
+  honestly for 13.1–13.7.
 
 ## Workflow follow-up
 

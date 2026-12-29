@@ -77,6 +77,12 @@ See `proposal.md` for motivation. Audit findings that shape the design:
 - Unknown or unmatched files (including binary or new extension) force
   **Critical** and the Full CI Suite (fail-closed). An AI assessment may only
   escalate via an explicit override input that the engine clamps with `max()`.
+- Renames and copies classify **both** paths: `parseUnifiedDiff` routes the
+  old path (`rename from`/`copy from`, or the `---` header — including
+  content-identical renames that carry no `---`/`+++` lines at all) through
+  the same path rules as the new path, so moving a Critical file *away*
+  (e.g. `.github/workflows/ci.yml` → `docs/`) still classifies Critical +
+  independent QA.
 - Output is a stable JSON document:
   `{schema, base, head, riskLevel, reasons[], files[], gates{...}}`. The gates
   object is the single source of truth for CI job conditions and aggregation.
@@ -248,16 +254,21 @@ independent QA.
   identical to the repository (forks NEVER merge), author in
   `TRUSTED_AUTHORS` (case-insensitive), **no delivery-policy path in
   `input.changedFiles`** (`DELIVERY_POLICY_PATTERNS`: `.github/**`,
-  `scripts/ci/**`, `openspec/config.yaml`, `cloudflare.config.ts`,
-  `astro.config.mjs/ts`; missing file evidence fails closed, and the CLI
-  paginates the PR files API up to 300 paths — over-limit or fetch failure
-  blocks), the trusted GitHub Actions `quality-gate` check-run (app slug
+  `scripts/ci/**`, `openspec/config.yaml`, `cloudflare.config.ts/js/mjs`,
+  `astro.config.mjs/ts`, `wrangler*.{toml,json,jsonc}`; missing file evidence
+  fails closed, and the CLI paginates the PR files API up to 300 paths —
+  over-limit or fetch failure blocks — collecting each file's
+  `previous_filename` so renaming a policy file away still blocks), the
+  trusted GitHub Actions `quality-gate` check-run (app slug
   `github-actions` or app id 15368) completed successfully on the exact head
-  SHA, `mergeable_state=clean` with `mergeable` not null, and — when the
+  SHA, `mergeable_state=clean` with `mergeable` strictly `true` (`null`,
+  `false`, or absent fail closed), and — when the
   classifier required independent QA (derived from the `independent-qa`
   check-run) — the latest decisive review per reviewer is APPROVED on that
   exact SHA by a reviewer in `TRUSTED_QA_REVIEWERS` (`michael-ai-agent[bot]`,
-  `Keepgoing-30`) and distinct from the author, with one documented interim
+  `Keepgoing-30`) and distinct from the author, read across **all review
+  pages** via the shared bounded `collectPages` helper (`scripts/ci/paginate.mjs`,
+  fail-closed cap), with one documented interim
   exception: author == reviewer == `michael-ai-agent[bot]` only when the
   attestation contains `- QA-Session: independent` plus the exact
   commit/verdict/reviewer match. Empirical verification (2026-12-28): PR #1's
@@ -265,7 +276,8 @@ independent QA.
   including `quality-gate`), confirming the exact-head-SHA lookup is the
   correct anchor. Freshness: the CLI re-fetches the PR, check-runs, reviews,
   and files immediately before the merge call and re-runs the whole decision;
-  a head moved since the `check_suite` payload, `mergeable=null`, or any drift
+  a head moved since the `check_suite` payload, a `mergeable` value other than
+  `true`, or any drift
   skips (exit 0). Merge is squash-only via `PUT /pulls/{n}/merge` guarded with
   the exact `sha`, then the `production-verify` workflow is dispatched
   (dispatch failure is a warning, never a merge failure). Exit 0 = merged or

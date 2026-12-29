@@ -46,6 +46,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { collectPages, PER_PAGE } from "./paginate.mjs";
 
 const REPO_ROOT = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -288,7 +289,13 @@ export function evaluateIndependentQa(input = {}) {
   };
 }
 
-async function fetchReviewEvidence(env) {
+/**
+ * Fetch ALL review pages for a PR (fail-closed bounded pagination). A review
+ * beyond the first page — e.g. a dismissal or changes-requested that revokes
+ * an approval — must never be invisible to the gate. Fetch is injectable for
+ * tests; HTTP errors and a hit pagination cap throw (callers fail closed).
+ */
+export async function fetchReviewEvidence(env, fetchImpl = fetch) {
   let payload = null;
   if (env.GITHUB_EVENT_PATH && existsSync(env.GITHUB_EVENT_PATH)) {
     payload = JSON.parse(readFileSync(env.GITHUB_EVENT_PATH, "utf8"));
@@ -309,14 +316,17 @@ async function fetchReviewEvidence(env) {
   };
   const token = env.GITHUB_TOKEN ?? env.GH_TOKEN ?? null;
   if (token) headers.Authorization = `Bearer ${token}`;
-  const response = await fetch(
-    `https://api.github.com/repos/${repo}/pulls/${prNumber}/reviews?per_page=100`,
-    { headers },
-  );
-  if (!response.ok) {
-    throw new Error(`GitHub reviews API returned HTTP ${response.status}`);
-  }
-  return { reviews: await response.json(), prAuthor, body, headSha };
+  const reviews = await collectPages(async (page) => {
+    const response = await fetchImpl(
+      `https://api.github.com/repos/${repo}/pulls/${prNumber}/reviews?per_page=${PER_PAGE}&page=${page}`,
+      { headers },
+    );
+    if (!response.ok) {
+      throw new Error(`GitHub reviews API returned HTTP ${response.status}`);
+    }
+    return response.json();
+  });
+  return { reviews, prAuthor, body, headSha };
 }
 
 async function main() {

@@ -15,15 +15,19 @@ The chain in detail:
    `.github/workflows/auto-merge.yml` (default-branch workflow, never PR code)
    runs `scripts/ci/auto-merge.mjs`, which squash-merges only when every
    fail-closed guard passes: same-repository head, trusted author, non-draft,
-   base `main`, clean mergeable state (`mergeable` not null), **no
-   delivery-policy file in the changed-file list** (Critical pipeline changes
-   such as `.github/**` and `scripts/ci/**` are never auto-merged — the
-   bootstrap PR #1 merge is the owner-authorized manual exception), trusted
-   `quality-gate` success on the exact head SHA, and an authenticated QA
-   approval on that exact SHA by a `TRUSTED_QA_REVIEWERS` reviewer when the
-   matrix required independent QA. Immediately before the merge call the PR,
-   check-runs, reviews, and files are re-fetched and re-decided; a moved head,
-   `mergeable=null`, or any drift skips. External/fork PRs never auto-merge.
+   base `main`, clean mergeable state (`mergeable_state=clean` **and**
+   `mergeable` strictly `true` — `null`, `false`, or absent all block), **no
+   delivery-policy file in the changed-file evidence** (which includes each
+   file's `previous_filename`, so *renaming* a policy file away also blocks;
+   Critical pipeline changes such as `.github/**` and `scripts/ci/**` are
+   never auto-merged — the bootstrap PR #1 merge is the owner-authorized
+   manual exception), trusted `quality-gate` success on the exact head SHA,
+   and an authenticated QA approval on that exact SHA by a
+   `TRUSTED_QA_REVIEWERS` reviewer when the matrix required independent QA
+   (reviews read across **all pages**, bounded by a fail-closed cap).
+   Immediately before the merge call the PR, check-runs, reviews, and files
+   are re-fetched and re-decided; a moved head, a `mergeable` value other
+   than `true`, or any drift skips. External/fork PRs never auto-merge.
 4. After merge, Cloudflare Workers Builds deploys `main` (once the one-time
    owner setup in [cloudflare-deployment](cloudflare-deployment.md) is done)
    and `production-verify` checks `/api/health` (commit identity) plus a
@@ -50,10 +54,10 @@ unavailable infrastructure as success.
 | Risk classifier + adaptive gates | **implemented & verified** | `tests/unit/classify-risk.test.mjs`, `tests/unit/risk-engine.test.mjs` |
 | `quality-gate` fail-closed aggregator | **implemented & verified** | `tests/unit/aggregate-quality-gate.test.mjs` |
 | Policy integrity manifest | **implemented & verified** | `tests/unit/policy-integrity.test.mjs` |
-| Independent QA (authenticated review on exact SHA, trusted-reviewer allowlist) | **implemented & verified** | `tests/unit/independent-qa.test.mjs` — allowlist + interim self-approval exception unit-tested; live review event not yet observed |
+| Independent QA (authenticated review on exact SHA, trusted-reviewer allowlist) | **implemented & verified** | `tests/unit/independent-qa.test.mjs` — allowlist + interim self-approval exception unit-tested; review evidence is fetched across all pages via `fetchReviewEvidence` (pagination + HTTP-error + cap-exceeded unit-tested with injected fetch); live review event not yet observed |
 | Task ledger, wait/collect, merge guards | **implemented & verified** | `tests/unit/task-ledger.test.mjs`, `wait-for-checks`, `collect-failure`, `merge-pr` tests |
 | Review-triggered CI rerun (`pull_request_review`) | **implemented** | `ci.yml` trigger + classify/quality-gate guards — verified by YAML parse and unit tests, **not** yet observed on a live review event |
-| `check_suite` auto-merge (`auto-merge.yml` + `auto-merge.mjs`) incl. delivery-policy block, QA allowlist, pre-merge freshness re-fetch | **implemented & unit-verified; live-unverified** | `tests/unit/auto-merge.test.mjs`; check-run attachment empirically verified (PR #1 head `a1e1fc2`, 32 check-runs incl `quality-gate`); the workflow activates only after it lands on `main`, and no live merge has been observed yet |
+| `check_suite` auto-merge (`auto-merge.yml` + `auto-merge.mjs`) incl. delivery-policy block (incl. rename-away `previous_filename` evidence), QA allowlist, all-page review reads, `mergeable===true` guard, evidence helpers | **implemented & unit-verified; live-unverified** | `tests/unit/auto-merge.test.mjs` covers the pure `evaluateAutoMerge` guards plus `fetchPullRequestFiles` (pagination, previous_filename, >300 fail-closed), `gatherEvidence` (head-moved, fetch failure, review pagination), and the production-verify dispatch payload with injected fetch; the end-to-end `main()` merge flow and a live `check_suite` merge are **not** covered — the workflow activates only after it lands on `main`, and no live merge has been observed yet. Check-run attachment empirically verified (PR #1 head `a1e1fc2`, 32 check-runs incl `quality-gate`) |
 | Rollback `--execute` guards (ordering + target evidence + test-mode guard + post-rollback health poll) | **implemented & unit-verified; live-unverified** | `tests/unit/rollback-execute.test.mjs`; Cloudflare deployments API shape is documented as unverified, default stays `--dry-run` |
 | Production deployment (Workers Builds) | **blocked (owner setup)** | Worker `collections` missing; Builds API 403 — see [cloudflare-deployment](cloudflare-deployment.md) |
 | `PRODUCTION_URL` + live verification | **blocked (owner setup)** | `production-verify` fails closed with an explicit blocker until the variable and Worker exist |

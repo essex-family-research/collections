@@ -36,9 +36,12 @@
  *     (explicitly a non-production test Worker) — anything else blocks.
  * Only then does it POST a 100% percentage deployment of the stable version.
  * After a successful POST, when PRODUCTION_URL is set, /api/health is polled
- * with bounded attempts until `commit` equals the stable sha; verification
- * failure exits 1 with a clear message and NEVER re-runs the rollback (loop
- * guard). With PRODUCTION_URL unset the result is reported as unverified.
+ * with bounded attempts using the shared `requestJson`/`validateHealth`
+ * contract from verify-production.mjs (HTTP 200, status ok, service
+ * collections, present version) until `commit` equals the stable sha;
+ * verification failure exits 1 with a clear message and NEVER re-runs the
+ * rollback (loop guard). With PRODUCTION_URL unset the result is reported as
+ * unverified.
  *
  * UNVERIFIED: the Cloudflare deployments API request/response shape below is
  * derived from the design notes (`cf workers deployments list/create`), not
@@ -52,6 +55,7 @@ import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { decideRollback, isDestructiveRollback } from "./rollback-engine.mjs";
+import { requestJson, validateHealth } from "./verify-production.mjs";
 
 const REPO_ROOT = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -504,9 +508,13 @@ function parseCliArgs(argv) {
  *
  * - PRODUCTION_URL unset → `{verified: null}` (reported as unverified, not a
  *   failure — but callers MUST surface it as unverified).
- * - Polls GET {PRODUCTION_URL}/api/health until `commit` equals the stable
- *   sha, with bounded attempts. Never throws; `{verified: false}` after the
- *   last attempt. Failure must exit 1 — NEVER loop another rollback.
+ * - Polls GET {PRODUCTION_URL}/api/health with the SAME contract as
+ *   `verify-production.mjs`: shared `requestJson` (timeout-bounded fetch) and
+ *   `validateHealth` (HTTP 200, `status:"ok"`, service `collections`, present
+ *   `version`) plus the commit equality against the stable sha. A 200 with
+ *   the right commit but the wrong service/status/version does NOT verify.
+ * - Bounded attempts; never throws; `{verified: false}` after the last
+ *   attempt. Failure must exit 1 — NEVER loop another rollback.
  */
 export async function verifyRollbackHealth({
   env = process.env,
@@ -514,6 +522,7 @@ export async function verifyRollbackHealth({
   fetchFn = fetch,
   attempts = 12,
   intervalMs = 5_000,
+  timeoutMs = 5_000,
   sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
 } = {}) {
   const raw = env.PRODUCTION_URL;
@@ -533,20 +542,25 @@ export async function verifyRollbackHealth({
   let last = "no attempts made";
   for (let attempt = 1; attempt <= attempts; attempt += 1) {
     try {
-      const response = await fetchFn(`${base}/api/health`, {
-        headers: { accept: "application/json" },
+      const health = await requestJson(`${base}/api/health`, {
+        fetchImpl: fetchFn,
+        timeoutMs,
       });
-      const body = await response.json().catch(() => null);
-      if (response.ok && body?.commit === stableSha) {
+      const check = validateHealth(health, { expectedCommit: stableSha });
+      if (check.ok) {
         return {
           verified: true,
           attempts: attempt,
-          why: `/api/health reports the stable commit ${stableSha}`,
+          why: `/api/health reports the stable commit ${stableSha} (service collections, status ok)`,
         };
       }
-      last = `attempt ${attempt}/${attempts}: HTTP ${response.status} commit=${body?.commit ?? "unknown"} (expected ${stableSha})`;
+      last = `attempt ${attempt}/${attempts}: ${check.errors.join("; ")} (commit=${check.body?.commit ?? "unknown"}, expected ${stableSha})`;
     } catch (error) {
-      last = `attempt ${attempt}/${attempts}: ${error.message}`;
+      last = `attempt ${attempt}/${attempts}: ${
+        error?.name === "AbortError"
+          ? "request timed out"
+          : String(error?.message ?? error)
+      }`;
     }
     if (attempt < attempts) await sleep(intervalMs);
   }

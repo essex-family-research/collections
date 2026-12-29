@@ -110,13 +110,13 @@ squash merge of the exact verified head SHA.
 Before merging, the check-suite workflow SHALL re-verify from the GitHub API:
 PR open, non-draft, base `main`, head repository identical to the repository,
 author in a trusted-author allowlist (case-insensitive), the trusted GitHub
-Actions `quality-gate` check-run completed with conclusion success on that
-exact head SHA, and `mergeable_state` of `clean`. Every missing or
-unverifiable signal MUST fail closed (skip, never merge), and external/fork
-pull requests MUST NEVER be auto-merged.
+Actions `quality-gate` check-run successful on that exact head SHA,
+`mergeable_state` of `clean`, and `mergeable` exactly `true`.
+Any other missing or unverifiable signal MUST fail closed (skip), and
+external/fork pull requests MUST NEVER be auto-merged.
 
 #### Scenario: Verified trusted PR merges automatically
-- **WHEN** a same-repository, non-draft PR from a trusted author targeting `main` has trusted `quality-gate` success on its exact head SHA and a clean mergeable state
+- **WHEN** a same-repository, non-draft PR from a trusted author targeting `main` has trusted `quality-gate` success on its exact head SHA, a clean mergeable state, and `mergeable` strictly `true`
 - **THEN** the check-suite workflow squash-merges that exact SHA
 
 #### Scenario: External fork never auto-merges
@@ -130,10 +130,10 @@ pull requests MUST NEVER be auto-merged.
 ### Requirement: Independent QA approval required at the exact SHA for auto-merge
 When the classifier required independent QA for the change, the check-suite
 workflow SHALL additionally require an authenticated APPROVED review on the
-exact head SHA by a trusted QA reviewer distinct from the author. Dismissed or
+exact head SHA by a trusted QA reviewer distinct from the author; review
+evidence SHALL cover all review pages under a fail-closed cap. Dismissed or
 changes-requested reviews revoke approval; stale or untrusted approvals never
-count; absent or unverifiable review evidence fails closed. Scenarios state
-the allowlist rule and the single documented interim exception.
+count; absent or unverifiable review evidence fails closed.
 
 #### Scenario: Stale or dismissed QA approval blocks auto-merge
 - **WHEN** independent QA is required and the only approval is on an older SHA or has been dismissed
@@ -154,13 +154,19 @@ the allowlist rule and the single documented interim exception.
 ### Requirement: Delivery-policy changes are never auto-merged
 Auto-merge SHALL fetch the Pull Request changed-file list from the GitHub API
 and refuse to merge any PR touching a delivery-policy path — `.github/**`
-(including the policy manifest), `scripts/ci/**`, `openspec/config.yaml`,
-`cloudflare.config.ts`, `astro.config.mjs`, or `astro.config.ts` — even when
-every check is green. Missing, unverifiable, or over-limit (>300 files) file
-evidence MUST fail closed.
+(incl. policy manifest), `scripts/ci/**`, `openspec/config.yaml`,
+`cloudflare.config.{ts,js,mjs}`, `astro.config.{mjs,ts}`, or
+`wrangler*.{toml,json,jsonc}` — even when
+every check is green. Evidence MUST include `previous_filename` so
+rename-away changes block. Missing, unverifiable, or over-limit
+(>300 files) evidence MUST fail closed.
 
 #### Scenario: Workflow-touching PR blocked even all-green
 - **WHEN** a trusted, fully green PR changes a file under `.github/`
+- **THEN** auto-merge is skipped with a delivery-policy reason
+
+#### Scenario: Renaming a delivery-policy file away is blocked
+- **WHEN** a trusted, fully green PR renames `.github/workflows/ci.yml` (or another delivery-policy path) to a non-policy path, so only `previous_filename` carries the old path
 - **THEN** auto-merge is skipped with a delivery-policy reason
 
 #### Scenario: CI script change blocked
@@ -183,7 +189,8 @@ evidence MUST fail closed.
 Immediately before the merge call, the check-suite workflow SHALL re-fetch the
 PR, its check-runs, reviews, and changed files and re-run the full decision.
 A head SHA that moved since the triggering check suite payload, a
-`mergeable` value of `null`, or any newly failing guard MUST skip the merge
+`mergeable` value other than `true` (`null`, `false`, or absent), or any
+newly failing guard MUST skip the merge
 (exit 0 with a reason); the merge request itself is guarded with the exact
 head SHA.
 
@@ -191,9 +198,9 @@ head SHA.
 - **WHEN** the PR head SHA differs from the head SHA carried by the triggering check suite payload
 - **THEN** auto-merge is skipped with a stale-evidence reason and the newer suite event re-evaluates
 
-#### Scenario: Mergeability still computing blocks
-- **WHEN** GitHub reports `mergeable=null` at decision or merge time
-- **THEN** auto-merge is skipped with a pending-mergeability reason
+#### Scenario: Mergeability not true blocks
+- **WHEN** GitHub reports `mergeable=null`, `mergeable=false`, or no `mergeable` value at decision or merge time
+- **THEN** auto-merge is skipped with a mergeability reason (pending or not-true)
 
 #### Scenario: Freshness re-check catches drift
 - **WHEN** any guard passes on the first read but fails on the immediate pre-merge re-fetch

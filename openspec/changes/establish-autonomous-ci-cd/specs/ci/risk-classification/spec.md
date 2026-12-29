@@ -13,11 +13,16 @@ The classifier SHALL determine risk from the git diff (added, modified,
 deleted, and renamed files plus their content, affected scope, and
 server/client, security, database, authentication, deployment, and OpenSpec
 impact). It MUST NOT rely only on line count, commit messages, PR labels, or
-agent claims.
+agent claims. For renames and copies the OLD path SHALL also be classified,
+so moving a Critical file away cannot lower risk.
 
 #### Scenario: Single-line authorization change is Critical
 - **WHEN** a change modifies one line of authorization logic
 - **THEN** the classifier assigns Critical risk
+
+#### Scenario: Renaming a Critical file away stays Critical
+- **WHEN** a change renames `.github/workflows/ci.yml` (or `cloudflare.config.ts`) to a non-critical path such as `docs/`
+- **THEN** the classifier classifies both the old and the new path and assigns Critical risk with the independent QA gate
 
 #### Scenario: CSS-only change is Low risk
 - **WHEN** a change only modifies presentation CSS such as color, typography, spacing, borders, or button styling with no logic impact

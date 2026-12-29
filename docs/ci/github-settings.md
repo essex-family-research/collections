@@ -24,11 +24,13 @@ automatic merging runs through `.github/workflows/auto-merge.yml`, triggered by
 branch (never from PR code), and `scripts/ci/auto-merge.mjs` re-verifies every
 guard fail-closed against the GitHub API before a squash merge of the exact
 head SHA: same-repository head, trusted-author allowlist, non-draft, base
-`main`, `mergeable_state=clean` (and `mergeable` not null), no
-delivery-policy file in the changed-file list, the trusted `quality-gate`
+`main`, `mergeable_state=clean` (and `mergeable` strictly `true` — `null`,
+`false`, or an absent value all block), no delivery-policy file in the
+changed-file evidence, the trusted `quality-gate`
 check-run successful on that exact SHA, and — when the classifier required
 independent QA — an authenticated APPROVED review on that same SHA by a
-reviewer in `TRUSTED_QA_REVIEWERS` distinct from the author (see the
+reviewer in `TRUSTED_QA_REVIEWERS` distinct from the author, read across all
+review pages with a fail-closed cap (see the
 allowlist and interim exception below). External/fork PRs are **never**
 auto-merged. No branch protection, ruleset, or bypass list was weakened to
 enable this.
@@ -41,14 +43,19 @@ server-enforced control for every merge, automated or manual.
 
 Critical **delivery-policy** paths — `.github/**` (workflows and
 `.github/ci/policy-manifest.json`), `scripts/ci/**`, `openspec/config.yaml`,
-`cloudflare.config.ts`, and `astro.config.mjs`/`astro.config.ts` — are
+`cloudflare.config.ts`/`.js`/`.mjs`, `astro.config.mjs`/`astro.config.ts`,
+and `wrangler*.{toml,json,jsonc}` — are
 exported as `DELIVERY_POLICY_PATTERNS` / `isDeliveryPolicyPath()` in
 `scripts/ci/auto-merge.mjs`. A PR that touches any of them is skipped by
 auto-merge **even when every check is green**; such merges go through the
 owner-authorized manual path with Critical review and independent QA. The CLI
 fetches the PR changed-file list via the API (paginated, up to 300 paths) and
 **fails closed** if the fetch fails or the PR changes more than 300 files —
-missing file evidence blocks the merge (`files-unavailable` guard).
+missing file evidence blocks the merge (`files-unavailable` guard). The
+evidence list contains each file's `filename` **and** `previous_filename`, so
+*renaming* a delivery-policy file away (e.g. moving a workflow to `docs/`)
+still trips the block — the same rename-old-path routing applies in the risk
+classifier (`parseUnifiedDiff`).
 
 **Bootstrap exception:** the very first PR that introduces these delivery
 files (PR #1, `feat/autonomous-ci-cd`) is an owner-authorized exception. Its
@@ -79,8 +86,9 @@ PR can satisfy QA.
 
 Immediately before the merge call, `scripts/ci/auto-merge.mjs` re-fetches the
 PR, its check-runs, reviews, and changed files, and re-runs the full decision:
-a head SHA that moved since the `check_suite` payload, a `mergeable=null`
-state (GitHub still computing), or any newly failing guard skips the merge
+a head SHA that moved since the `check_suite` payload, a `mergeable` value
+other than `true` (`null` = still computing, plus `false`/absent), or any
+newly failing guard skips the merge
 (exit 0). The merge `PUT` itself is guarded with the exact head `sha`.
 
 **Empirical verification (2026-12-28):** check-runs for PR #1 are attached to

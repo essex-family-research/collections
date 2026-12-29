@@ -429,17 +429,30 @@ test("executeRollback posts a 100% rollback only when everything verifies", asyn
 
 // --- Post-rollback health verification ---------------------------------------
 
+/** Healthy /api/health body matching the verify-production.mjs contract. */
+function healthBody(overrides = {}) {
+  return {
+    status: "ok",
+    service: "collections",
+    version: "0.0.1",
+    commit: STABLE_SHA,
+    ...overrides,
+  };
+}
+
 function routingFetch({ healthCommit = STABLE_SHA, healthOk = true } = {}) {
   return async (url, options = {}) => {
     if (String(url).includes("/api/health")) {
+      // requestJson reads response.text(), not .json().
       return {
-        ok: healthOk,
         status: healthOk ? 200 : 503,
-        json: async () => ({
-          status: healthOk ? "ok" : "error",
-          service: "collections",
-          commit: healthCommit,
-        }),
+        text: async () =>
+          JSON.stringify(
+            healthBody({
+              status: healthOk ? "ok" : "error",
+              commit: healthCommit,
+            }),
+          ),
       };
     }
     if ((options.method ?? "GET") === "GET") {
@@ -474,12 +487,11 @@ test("verifyRollbackHealth polls until the stable commit is live", async () => {
     fetchFn: async () => {
       calls += 1;
       return {
-        ok: true,
         status: 200,
-        json: async () => ({
-          status: "ok",
-          commit: calls < 2 ? "other-commit" : STABLE_SHA,
-        }),
+        text: async () =>
+          JSON.stringify(
+            healthBody({ commit: calls < 2 ? "other-commit" : STABLE_SHA }),
+          ),
       };
     },
   });
@@ -498,12 +510,82 @@ test("verifyRollbackHealth fails closed after bounded attempts", async () => {
     sleep: async () => {},
     fetchFn: async () => {
       calls += 1;
-      return { ok: true, status: 200, json: async () => ({ commit: "broken" }) };
+      return {
+        status: 200,
+        text: async () => JSON.stringify(healthBody({ commit: "broken" })),
+      };
     },
   });
   assert.equal(result.verified, false);
   assert.equal(calls, 2);
   assert.match(result.why, /never reported the stable commit/);
+  assert.match(result.why, /commit mismatch/);
+});
+
+test("verifyRollbackHealth enforces the full validateHealth contract", async () => {
+  const cases = [
+    {
+      label: "wrong service",
+      body: healthBody({ service: "something-else" }),
+      match: /service is not collections/,
+    },
+    {
+      label: "missing version",
+      body: { status: "ok", service: "collections", commit: STABLE_SHA },
+      match: /version is missing/,
+    },
+    {
+      label: "status not ok",
+      body: healthBody({ status: "error" }),
+      match: /status is not ok/,
+    },
+    {
+      label: "correct commit but unhealthy body must NOT verify",
+      body: { status: "error", service: "other", commit: STABLE_SHA },
+      match: /status is not ok/,
+    },
+  ];
+  for (const { label, body, match } of cases) {
+    const result = await verifyRollbackHealth({
+      env: { PRODUCTION_URL: "https://prod.example" },
+      stableSha: STABLE_SHA,
+      attempts: 1,
+      sleep: async () => {},
+      fetchFn: async () => ({ status: 200, text: async () => JSON.stringify(body) }),
+    });
+    assert.equal(result.verified, false, label);
+    assert.match(result.why, match, label);
+  }
+});
+
+test("verifyRollbackHealth fails closed on non-200 responses", async () => {
+  const result = await verifyRollbackHealth({
+    env: { PRODUCTION_URL: "https://prod.example" },
+    stableSha: STABLE_SHA,
+    attempts: 1,
+    sleep: async () => {},
+    fetchFn: async () => ({
+      status: 503,
+      text: async () => JSON.stringify(healthBody()),
+    }),
+  });
+  assert.equal(result.verified, false);
+  assert.match(result.why, /HTTP status is 503/);
+});
+
+test("verifyRollbackHealth never throws on fetch errors (bounded, fail closed)", async () => {
+  const result = await verifyRollbackHealth({
+    env: { PRODUCTION_URL: "https://prod.example" },
+    stableSha: STABLE_SHA,
+    attempts: 2,
+    intervalMs: 0,
+    sleep: async () => {},
+    fetchFn: async () => {
+      throw new Error("connection refused");
+    },
+  });
+  assert.equal(result.verified, false);
+  assert.match(result.why, /connection refused/);
 });
 
 test("executeRollback exits 1 when production never verifies the stable commit", async () => {

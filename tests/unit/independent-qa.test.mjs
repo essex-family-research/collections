@@ -5,6 +5,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   evaluateIndependentQa,
+  fetchReviewEvidence,
   TRUSTED_QA_REVIEWERS,
   isTrustedQaReviewer,
   hasIndependentQaSessionLine,
@@ -346,6 +347,72 @@ test("later CHANGES_REQUESTED revokes an earlier approval", () => {
     prAuthor: "pr-author",
   });
   assert.equal(report.ok, false);
+});
+
+// --- Review evidence pagination (fail-closed) --------------------------------
+
+test("fetchReviewEvidence reads ALL review pages", async () => {
+  const urls = [];
+  const fetchImpl = async (url) => {
+    urls.push(url);
+    const page = Number(new URL(url).searchParams.get("page"));
+    return {
+      ok: true,
+      status: 200,
+      json: async () =>
+        page === 1
+          ? Array.from({ length: 100 }, (_, i) => ({ id: i, state: "COMMENTED" }))
+          : [{ id: 100, state: "APPROVED" }],
+    };
+  };
+  const evidence = await fetchReviewEvidence(
+    { GITHUB_REPOSITORY: "essex-family-research/collections", PR_NUMBER: "1" },
+    fetchImpl,
+  );
+  assert.equal(evidence.reviews.length, 101, "page-2 review must be visible");
+  assert.equal(urls.length, 2);
+  assert.match(urls[0], /per_page=100&page=1/);
+  assert.match(urls[1], /per_page=100&page=2/);
+});
+
+test("fetchReviewEvidence fails closed on an HTTP error", async () => {
+  const fetchImpl = async () => ({ ok: false, status: 503, json: async () => ({}) });
+  await assert.rejects(
+    () =>
+      fetchReviewEvidence(
+        { GITHUB_REPOSITORY: "o/r", PR_NUMBER: "1" },
+        fetchImpl,
+      ),
+    /HTTP 503/,
+  );
+});
+
+test("fetchReviewEvidence fails closed when the pagination cap is hit", async () => {
+  // Every page comes back full → past the cap the list may be truncated, so
+  // the fetch must throw instead of returning possibly-incomplete evidence.
+  const fetchImpl = async () => ({
+    ok: true,
+    status: 200,
+    json: async () => Array.from({ length: 100 }, (_, i) => ({ id: i })),
+  });
+  await assert.rejects(
+    () =>
+      fetchReviewEvidence(
+        { GITHUB_REPOSITORY: "o/r", PR_NUMBER: "1" },
+        fetchImpl,
+      ),
+    /pagination cap exceeded/,
+  );
+});
+
+test("fetchReviewEvidence without repo/PR context never fetches", async () => {
+  let called = false;
+  const evidence = await fetchReviewEvidence({}, async () => {
+    called = true;
+    throw new Error("must not fetch");
+  });
+  assert.equal(evidence.reviews, null);
+  assert.equal(called, false);
 });
 
 test("approval by a reviewer not named in the attestation does not pass", () => {

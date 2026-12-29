@@ -11,6 +11,9 @@ import {
   pickLatestCheckRun,
   deriveQaRequired,
   evaluateAutoMerge,
+  fetchPullRequestFiles,
+  gatherEvidence,
+  dispatchProductionVerify,
 } from "../../scripts/ci/auto-merge.mjs";
 
 const REPO = "essex-family-research/collections";
@@ -32,6 +35,7 @@ function pr(overrides = {}) {
     head: { sha: HEAD, repo: { full_name: REPO } },
     user: { login: AUTHOR },
     mergeable_state: "clean",
+    mergeable: true,
     ...overrides,
   };
 }
@@ -388,8 +392,14 @@ test("delivery-policy patterns cover every Critical pipeline path", () => {
     "scripts/ci/rollback.mjs",
     "openspec/config.yaml",
     "cloudflare.config.ts",
+    "cloudflare.config.js",
+    "cloudflare.config.mjs",
     "astro.config.mjs",
     "astro.config.ts",
+    "wrangler.toml",
+    "wrangler.json",
+    "wrangler.jsonc",
+    "wrangler-staging.toml",
   ]) {
     assert.equal(isDeliveryPolicyPath(p), true, `${p} must be delivery-policy`);
   }
@@ -403,7 +413,7 @@ test("delivery-policy patterns cover every Critical pipeline path", () => {
   ]) {
     assert.equal(isDeliveryPolicyPath(p), false, `${String(p)} must be allowed`);
   }
-  assert.ok(DELIVERY_POLICY_PATTERNS.length >= 5);
+  assert.ok(DELIVERY_POLICY_PATTERNS.length >= 6);
 });
 
 test("PR touching a workflow file is blocked even when all checks are green", () => {
@@ -582,6 +592,329 @@ test("mergeable=null (GitHub still computing) blocks", () => {
   assert.ok(guards(decision).includes("mergeable-pending"));
 });
 
+test("absent/undefined mergeable blocks (only mergeable=true may merge)", () => {
+  const base = pr();
+  delete base.mergeable; // absent → undefined
+  const absent = evaluateAutoMerge({
+    repository: REPO,
+    headSha: HEAD,
+    changedFiles: DOCS_FILES,
+    pr: base,
+    checkRuns: greenChecks(),
+  });
+  assert.equal(absent.ok, false);
+  assert.ok(guards(absent).includes("mergeable-not-true"));
+  assert.match(absent.reasons[0].why, /absent/);
+
+  const undefinedDecision = evaluateAutoMerge({
+    repository: REPO,
+    headSha: HEAD,
+    changedFiles: DOCS_FILES,
+    pr: pr({ mergeable: undefined }),
+    checkRuns: greenChecks(),
+  });
+  assert.equal(undefinedDecision.ok, false);
+  assert.ok(guards(undefinedDecision).includes("mergeable-not-true"));
+});
+
+test("mergeable=false blocks even with mergeable_state=clean", () => {
+  const decision = evaluateAutoMerge({
+    repository: REPO,
+    headSha: HEAD,
+    changedFiles: DOCS_FILES,
+    pr: pr({ mergeable: false }),
+    checkRuns: greenChecks(),
+  });
+  assert.equal(decision.ok, false);
+  assert.ok(guards(decision).includes("mergeable-not-true"));
+});
+
 test("file evidence limit constant is 300", () => {
   assert.equal(MAX_CHANGED_FILES, 300);
+});
+
+// --- CLI evidence: fetchPullRequestFiles ------------------------------------
+
+function jsonResponse(body, status = 200) {
+  return {
+    ok: status >= 200 && status < 300,
+    status,
+    text: async () => JSON.stringify(body),
+  };
+}
+
+test("fetchPullRequestFiles paginates all pages and includes previous_filename", async () => {
+  const urls = [];
+  const page1 = Array.from({ length: 100 }, (_, i) => ({
+    filename: `docs/page1-${i}.md`,
+  }));
+  page1[0] = { filename: "docs/new.md", previous_filename: "docs/old.md" };
+  const page2 = [
+    { filename: "docs/page2-0.md" },
+    {
+      filename: "docs/ci-workflow-backup.md",
+      previous_filename: ".github/workflows/ci.yml",
+    },
+  ];
+  const fetchImpl = async (url) => {
+    urls.push(url);
+    const page = Number(new URL(url).searchParams.get("page"));
+    return jsonResponse(page === 1 ? page1 : page2);
+  };
+  const files = await fetchPullRequestFiles(REPO, 1, "token", fetchImpl);
+  assert.equal(urls.length, 2, "both pages must be fetched");
+  assert.match(urls[0], /per_page=100&page=1/);
+  assert.match(urls[1], /per_page=100&page=2/);
+  // 100 entries + old path of the page-1 rename, then 2 entries + old path.
+  assert.equal(files.length, 104);
+  assert.ok(files.includes("docs/old.md"));
+  // The rename-away policy path is visible to the delivery-policy guard…
+  assert.ok(files.includes(".github/workflows/ci.yml"));
+  assert.equal(isDeliveryPolicyPath(".github/workflows/ci.yml"), true);
+  // …while the new docs path alone would never trip it.
+  assert.equal(isDeliveryPolicyPath("docs/ci-workflow-backup.md"), false);
+});
+
+test("renaming a delivery-policy file away still blocks auto-merge", async () => {
+  const fetchImpl = async () =>
+    jsonResponse([
+      {
+        filename: "docs/ci-workflow-backup.md",
+        previous_filename: ".github/workflows/ci.yml",
+      },
+    ]);
+  const changedFiles = await fetchPullRequestFiles(REPO, 1, "token", fetchImpl);
+  const decision = evaluateAutoMerge({
+    repository: REPO,
+    headSha: HEAD,
+    changedFiles,
+    pr: pr(),
+    checkRuns: greenChecks(),
+  });
+  assert.equal(decision.ok, false);
+  assert.ok(guards(decision).includes("delivery-policy"));
+});
+
+test("fetchPullRequestFiles fails closed past the 300-file evidence limit", async () => {
+  const fullPage = () =>
+    Array.from({ length: 100 }, (_, i) => ({ filename: `docs/f-${i}.md` }));
+  // 4 full pages = 400 entries > 300 — the cap must throw, never truncate.
+  const fetchImpl = async () => jsonResponse(fullPage());
+  await assert.rejects(
+    () => fetchPullRequestFiles(REPO, 1, "token", fetchImpl),
+    /over the 300-file evidence limit/,
+  );
+});
+
+test("fetchPullRequestFiles fails closed on non-array payloads and HTTP errors", async () => {
+  await assert.rejects(
+    () =>
+      fetchPullRequestFiles(REPO, 1, "token", async () =>
+        jsonResponse({ unexpected: true }),
+      ),
+    /non-array/,
+  );
+  await assert.rejects(
+    () =>
+      fetchPullRequestFiles(REPO, 1, "token", async () =>
+        jsonResponse({}, 500),
+      ),
+    /HTTP 500/,
+  );
+  await assert.rejects(
+    () =>
+      fetchPullRequestFiles(REPO, 1, "token", async () => {
+        throw new Error("network down");
+      }),
+    /network down/,
+  );
+});
+
+// --- CLI evidence: gatherEvidence -------------------------------------------
+
+const PR_URL = `https://api.github.com/repos/${REPO}/pulls/1`;
+
+test("gatherEvidence fails closed when the head moved since the suite payload", async () => {
+  const fetchImpl = async (url) => {
+    if (url === PR_URL) {
+      return jsonResponse({
+        number: 1,
+        head: { sha: HEAD, repo: { full_name: REPO } },
+      });
+    }
+    throw new Error(`unexpected fetch: ${url}`);
+  };
+  const evidence = await gatherEvidence({
+    repo: REPO,
+    token: "token",
+    number: 1,
+    suiteHeadSha: OTHER_SHA,
+    fetchImpl,
+  });
+  assert.equal(evidence.error?.guard, "head-moved-since-suite");
+  assert.match(evidence.error.why, /stale/);
+  assert.equal(evidence.headSha, HEAD);
+});
+
+test("gatherEvidence fails closed when the changed-file fetch fails", async () => {
+  const fetchImpl = async (url) => {
+    if (url === PR_URL) {
+      return jsonResponse({
+        number: 1,
+        head: { sha: HEAD, repo: { full_name: REPO } },
+      });
+    }
+    if (url.includes("/check-runs")) {
+      return jsonResponse({
+        total_count: 1,
+        check_runs: [check("quality-gate", { id: 10 })],
+      });
+    }
+    if (url.includes("/pulls/1/files")) return jsonResponse({}, 500);
+    throw new Error(`unexpected fetch: ${url}`);
+  };
+  const evidence = await gatherEvidence({
+    repo: REPO,
+    token: "token",
+    number: 1,
+    suiteHeadSha: HEAD,
+    fetchImpl,
+  });
+  assert.equal(evidence.error?.guard, "delivery-policy-unverified");
+  assert.match(evidence.error.why, /HTTP 500/);
+});
+
+test("gatherEvidence propagates a hard network failure (caller fails closed)", async () => {
+  const fetchImpl = async () => {
+    throw new Error("network down");
+  };
+  await assert.rejects(
+    () =>
+      gatherEvidence({
+        repo: REPO,
+        token: "token",
+        number: 1,
+        suiteHeadSha: HEAD,
+        fetchImpl,
+      }),
+    /network down/,
+  );
+});
+
+test("gatherEvidence reads ALL review pages when QA is required", async () => {
+  const urls = [];
+  const page1 = Array.from({ length: 100 }, (_, i) => ({
+    id: i,
+    state: "COMMENTED",
+    user: { login: `reviewer-${i}` },
+    commit_id: HEAD,
+  }));
+  const page2 = [
+    {
+      id: 100,
+      state: "APPROVED",
+      user: { login: REVIEWER },
+      commit_id: HEAD,
+    },
+  ];
+  const fetchImpl = async (url) => {
+    urls.push(url);
+    if (url === PR_URL) {
+      return jsonResponse({
+        number: 1,
+        head: { sha: HEAD, repo: { full_name: REPO } },
+      });
+    }
+    if (url.includes("/check-runs")) {
+      return jsonResponse({
+        total_count: 2,
+        check_runs: [
+          check("quality-gate", { id: 10 }),
+          check("independent-qa", { id: 11, conclusion: "success" }),
+        ],
+      });
+    }
+    if (url.includes("/pulls/1/files")) {
+      return jsonResponse([{ filename: "docs/x.md" }]);
+    }
+    if (url.includes("/pulls/1/reviews")) {
+      const page = Number(new URL(url).searchParams.get("page"));
+      return jsonResponse(page === 1 ? page1 : page2);
+    }
+    throw new Error(`unexpected fetch: ${url}`);
+  };
+  const evidence = await gatherEvidence({
+    repo: REPO,
+    token: "token",
+    number: 1,
+    suiteHeadSha: HEAD,
+    fetchImpl,
+  });
+  assert.equal(evidence.error, undefined);
+  assert.equal(evidence.qaRequired, true);
+  assert.equal(evidence.reviews.length, 101, "page-2 approval must be visible");
+  assert.equal(
+    urls.filter((u) => u.includes("/reviews")).length,
+    2,
+    "both review pages must be fetched",
+  );
+});
+
+test("gatherEvidence skips the reviews fetch when QA was not required", async () => {
+  const urls = [];
+  const fetchImpl = async (url) => {
+    urls.push(url);
+    if (url === PR_URL) {
+      return jsonResponse({
+        number: 1,
+        head: { sha: HEAD, repo: { full_name: REPO } },
+      });
+    }
+    if (url.includes("/check-runs")) {
+      return jsonResponse({
+        total_count: 1,
+        check_runs: [check("quality-gate", { id: 10 })],
+      });
+    }
+    if (url.includes("/pulls/1/files")) {
+      return jsonResponse([{ filename: "docs/x.md" }]);
+    }
+    throw new Error(`unexpected fetch: ${url}`);
+  };
+  const evidence = await gatherEvidence({
+    repo: REPO,
+    token: "token",
+    number: 1,
+    suiteHeadSha: HEAD,
+    fetchImpl,
+  });
+  assert.equal(evidence.error, undefined);
+  assert.equal(evidence.qaRequired, false);
+  assert.equal(evidence.reviews, null);
+  assert.equal(urls.filter((u) => u.includes("/reviews")).length, 0);
+});
+
+// --- Production-verify dispatch payload --------------------------------------
+
+test("dispatchProductionVerify POSTs {ref: main, inputs: {commit}}", async () => {
+  const calls = [];
+  const fetchImpl = async (url, options = {}) => {
+    calls.push({
+      url,
+      method: options.method ?? "GET",
+      body: options.body,
+    });
+    return { ok: true, status: 201, text: async () => "" };
+  };
+  await dispatchProductionVerify(REPO, "token", HEAD, fetchImpl);
+  assert.equal(calls.length, 1);
+  assert.match(
+    calls[0].url,
+    /\/actions\/workflows\/production-verify\.yml\/dispatches$/,
+  );
+  assert.equal(calls[0].method, "POST");
+  assert.deepEqual(JSON.parse(calls[0].body), {
+    ref: "main",
+    inputs: { commit: HEAD },
+  });
 });

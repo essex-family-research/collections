@@ -37,9 +37,12 @@ jobs:
       - name: Verify production identity and health
         env:
           PRODUCTION_URL: ${{ vars.PRODUCTION_URL }}
+          # Passed via env var only: GitHub expressions are never interpolated
+          # into the run script itself (injection guard).
+          EXPECTED_COMMIT_SHA: ${{ inputs.commit || github.sha }}
         run: |
           if [ -z "${PRODUCTION_URL}" ]; then
             echo "::error::PRODUCTION_URL repository variable is not set — production verification cannot run. Complete the one-time owner setup documented in docs/ci/cloudflare-deployment.md."
             exit 1
           fi
-          node scripts/ci/verify-production.mjs --commit "${{ inputs.commit || github.sha }}" --attempts 30
+          node scripts/ci/verify-production.mjs --attempts 30

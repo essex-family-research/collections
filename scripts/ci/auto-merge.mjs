@@ -17,8 +17,10 @@
  *      present (missing/unverifiable evidence fails closed) and must not
  *      contain any DELIVERY_POLICY_PATTERNS match. Critical delivery-policy
  *      changes (.github/**, scripts/ci/**, openspec/config.yaml,
- *      cloudflare.config.ts, astro.config.mjs/ts, policy manifest) are NEVER
- *      auto-merged — even all-green — and require the owner/manual path. The
+ *      cloudflare.config.ts/js/mjs, astro.config.mjs/ts, wrangler*.{toml,json,
+ *      jsonc}, policy manifest) are NEVER auto-merged — even all-green — and
+ *      require the owner/manual path. The evidence list includes each file's
+ *      `previous_filename`, so RENAMING a policy file away still blocks. The
  *      bootstrap PR that introduces these very files is the documented
  *      owner-authorized exception, executed by the agent, not by this workflow.
  *   4. The exact head SHA carries a `quality-gate` check-run from the trusted
@@ -35,12 +37,14 @@
  *          per reviewer to be APPROVED on the exact head SHA by a reviewer
  *          in TRUSTED_QA_REVIEWERS and distinct from the author
  *          (dismissed/changes-requested revoke; stale approvals on other SHAs
- *          never count; approvers outside the allowlist never count). The one
- *          documented interim exception: author == reviewer ==
+ *          never count; approvers outside the allowlist never count). Reviews
+ *          are read across ALL pages with a fail-closed cap (paginate.mjs).
+ *          The one documented interim exception: author == reviewer ==
  *          michael-ai-agent[bot] when the attestation carries
  *          `- QA-Session: independent` (see independent-qa.mjs).
- *   6. mergeable_state is exactly `clean` and mergeable is not null (GitHub
- *      still computing mergeability fails closed).
+ *   6. mergeable_state is exactly `clean` and mergeable is strictly `true`
+ *      (GitHub still computing mergeability — `mergeable=null` — as well as
+ *      `false` or an absent/undefined value all fail closed).
  *
  * CLI (main): GITHUB_REPOSITORY + GITHUB_TOKEN plus either a check_suite
  * payload (GITHUB_EVENT_PATH) or --pr N. Candidates come from
@@ -48,11 +52,12 @@
  * Evidence (PR, check-runs, reviews, changed files) is fetched with
  * pagination and, immediately before the merge call, RE-FETCHED and
  * re-decided: a head SHA that moved since the check_suite payload, a
- * mergeable=null state, or any freshly failing guard blocks with an exit-0
- * skip. Changed-file evidence is fetched up to 300 paths; more (or a fetch
- * failure) fails closed. Merges are squash-only via PUT /pulls/{n}/merge
- * guarded with the exact head `sha`, then dispatches production-verify
- * (dispatch failure is a warning, never a merge failure).
+ * mergeable value other than `true`, or any freshly failing guard blocks with
+ * an exit-0 skip. Changed-file evidence is fetched up to 300 paths (including
+ * each file's `previous_filename`, so rename-away bypasses are visible); more
+ * (or a fetch failure) fails closed. Merges are squash-only via
+ * PUT /pulls/{n}/merge guarded with the exact head `sha`, then dispatches
+ * production-verify (dispatch failure is a warning, never a merge failure).
  *
  * Exit codes: 0 = merged or correctly skipped (external/untrusted/not-ready
  * are skips with a reason); 1 = API/usage error.
@@ -68,6 +73,7 @@ import {
   QA_SELF_APPROVAL_LOGIN,
   TRUSTED_QA_REVIEWERS,
 } from "./independent-qa.mjs";
+import { collectPages, PER_PAGE } from "./paginate.mjs";
 
 /** Only these authors may ever be auto-merged (case-insensitive). */
 export const TRUSTED_AUTHORS = Object.freeze([
@@ -90,8 +96,9 @@ export const DELIVERY_POLICY_PATTERNS = Object.freeze([
   /^\.github\//, // workflows, ci/ policy manifest, everything under .github
   /^scripts\/ci\//, // risk engine, classifier, merge, rollback, auto-merge…
   /^openspec\/config\.ya?ml$/,
-  /^cloudflare\.config\.ts$/,
+  /^cloudflare\.config\.(ts|js|mjs)$/,
   /^astro\.config\.(mjs|ts)$/,
+  /^wrangler[^/]*\.(json5?|jsonc|toml)$/, // wrangler.toml/json/jsonc variants
 ]);
 
 /** Whether a changed-file path is a Critical delivery-policy path. */
@@ -162,6 +169,7 @@ export function deriveQaRequired(checkRuns) {
  * @param {{repository: string, headSha: string, qaRequired?: boolean,
  *          pr: {number?: number, state?: string, draft?: boolean,
  *               base?: {ref?: string}, mergeable_state?: string,
+ *               mergeable?: boolean|null,
  *               head?: {sha?: string, repo?: {full_name?: string}|null},
  *               user?: {login?: string}},
  *          checkRuns?: Array, reviews?: Array|null}} input
@@ -240,6 +248,13 @@ export function evaluateAutoMerge(input = {}) {
     push(
       "mergeable-pending",
       "GitHub is still computing mergeability (mergeable=null) — fail closed",
+    );
+  } else if (pr.mergeable !== true) {
+    // Absent/undefined/false mergeable is NOT mergeable evidence: only an
+    // explicit `true` from GitHub satisfies the guard (fail closed).
+    push(
+      "mergeable-not-true",
+      `mergeable is ${pr.mergeable === undefined ? "absent (undefined)" : JSON.stringify(pr.mergeable)} — GitHub must report mergeable=true (fail closed)`,
     );
   }
   if (!headSha) {
@@ -464,7 +479,7 @@ async function openPrNumbersForHead(repo, token, headSha, fetchImpl) {
     .map((pr) => pr.number);
 }
 
-async function dispatchProductionVerify(repo, token, commit, fetchImpl) {
+export async function dispatchProductionVerify(repo, token, commit, fetchImpl) {
   await ghFetch(
     `https://api.github.com/repos/${repo}/actions/workflows/production-verify.yml/dispatches`,
     {
@@ -480,11 +495,16 @@ async function dispatchProductionVerify(repo, token, commit, fetchImpl) {
 export const MAX_CHANGED_FILES = 300;
 
 /**
- * Paginated PR changed-file paths (up to MAX_CHANGED_FILES). A fetch failure
- * or a PR with more paths than the limit throws — callers fail closed.
+ * Paginated PR changed-file paths (up to MAX_CHANGED_FILES entries). Each
+ * entry contributes BOTH `filename` and `previous_filename` when present, so
+ * renaming a delivery-policy file AWAY still shows the old (policy) path in
+ * the evidence. The 300-file limit counts API entries (the PR's file count);
+ * a fetch failure, a non-array payload, or a PR over the limit throws —
+ * callers fail closed.
  */
 export async function fetchPullRequestFiles(repo, number, token, fetchImpl) {
   const files = [];
+  let entryCount = 0;
   // 4 pages × 100 = 400, so a PR with >300 paths is detectable.
   for (let page = 1; page <= 4; page += 1) {
     const batch = await ghFetch(
@@ -494,14 +514,22 @@ export async function fetchPullRequestFiles(repo, number, token, fetchImpl) {
     if (!Array.isArray(batch)) {
       throw new Error("pull request files API returned a non-array payload");
     }
+    entryCount += batch.length;
     for (const file of batch) {
       if (typeof file?.filename === "string") files.push(file.filename);
+      if (
+        typeof file?.previous_filename === "string" &&
+        file.previous_filename.length > 0 &&
+        file.previous_filename !== file.filename
+      ) {
+        files.push(file.previous_filename);
+      }
     }
     if (batch.length < 100) break;
   }
-  if (files.length > MAX_CHANGED_FILES) {
+  if (entryCount > MAX_CHANGED_FILES) {
     throw new Error(
-      `pull request changes ${files.length} files — over the ${MAX_CHANGED_FILES}-file evidence limit; fail closed`,
+      `pull request changes ${entryCount} files — over the ${MAX_CHANGED_FILES}-file evidence limit; fail closed`,
     );
   }
   return files;
@@ -569,10 +597,15 @@ export async function gatherEvidence({
   }
 
   const qaRequired = deriveQaRequired(checkRuns);
+  // Reviews must be read across ALL pages (bounded, fail-closed cap): a
+  // dismissal or changes-requested on a later page revokes an approval seen
+  // on page 1, so single-page evidence is incomplete evidence.
   const reviews = qaRequired
-    ? await ghFetch(
-        `https://api.github.com/repos/${repo}/pulls/${number}/reviews?per_page=100`,
-        { token, fetchImpl },
+    ? await collectPages((page) =>
+        ghFetch(
+          `https://api.github.com/repos/${repo}/pulls/${number}/reviews?per_page=${PER_PAGE}&page=${page}`,
+          { token, fetchImpl },
+        ),
       )
     : null;
 
@@ -694,12 +727,19 @@ export async function main({
         let freshDecision = null;
         if (fresh.error) {
           record.mergeBlocked = [fresh.error];
-        } else if (fresh.pr?.mergeable === null) {
+        } else if (fresh.pr?.mergeable !== true) {
+          // mergeable must be strictly true at merge time: null (still
+          // computing), false, or absent/undefined all fail closed.
           record.mergeBlocked = [
-            {
-              guard: "mergeable-pending",
-              why: "GitHub is still computing mergeability (mergeable=null) at merge time — fail closed",
-            },
+            fresh.pr?.mergeable === null
+              ? {
+                  guard: "mergeable-pending",
+                  why: "GitHub is still computing mergeability (mergeable=null) at merge time — fail closed",
+                }
+              : {
+                  guard: "mergeable-not-true",
+                  why: `mergeable is ${fresh.pr?.mergeable === undefined ? "absent (undefined)" : JSON.stringify(fresh.pr.mergeable)} at merge time — GitHub must report mergeable=true (fail closed)`,
+                },
           ];
         } else {
           freshDecision = evaluateAutoMerge({
