@@ -1,0 +1,25 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/wills/search",
+    "query": {
+      "limit": 99,
+      "sort": "bogus",
+      "q": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+    }
+  },
+  "notes": "q above is 121 characters (over the 120 cap); limit 99 is over the 48 max; sort is not a supported key. Any one of these alone yields 400.",
+  "response": {
+    "status": 400,
+    "headers": {
+      "Content-Type": "application/json",
+      "Cache-Control": "no-store"
+    },
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "message": "Invalid search parameter."
+      }
+    }
+  }
+}

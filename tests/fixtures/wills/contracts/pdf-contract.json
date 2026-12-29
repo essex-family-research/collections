@@ -1,0 +1,31 @@
+{
+  "notes": "Platform-owned contract expectations for GET/HEAD /api/wills/:id/pdf?download=0|1 (design.md: External PDF contract and observability). Collections only consumes this contract.",
+  "request": { "method": "GET", "path": "/api/wills/{id}/pdf", "query": { "download": "0|1" } },
+  "methods": ["GET", "HEAD"],
+  "statusCodes": {
+    "200": "full body authorized",
+    "206": "single range satisfied (start/end, open-ended, suffix)",
+    "401": "anonymous",
+    "403": "forbidden role",
+    "404": "unknown or unlinked id",
+    "416": "unsatisfiable range",
+    "503": "auth or R2 unavailable"
+  },
+  "ranges": {
+    "allowed": ["single start/end", "open-ended", "suffix"],
+    "rejected": ["multi-range"],
+    "conditionals": ["If-Range", "conditional behavior covered by platform"]
+  },
+  "headers": {
+    "Accept-Ranges": "bytes",
+    "Content-Type": "application/pdf",
+    "Cache-Control": "private, no-store",
+    "X-Content-Type-Options": "nosniff"
+  },
+  "guarantees": [
+    "Session checked on every range request.",
+    "Generic errors reveal no R2 key.",
+    "Safe inline/attachment filename.",
+    "No browser-direct R2 access."
+  ]
+}

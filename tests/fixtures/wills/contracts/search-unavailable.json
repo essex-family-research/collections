@@ -1,0 +1,13 @@
+{
+  "request": { "method": "GET", "path": "/api/wills/search", "query": {} },
+  "response": {
+    "status": 503,
+    "headers": { "Content-Type": "application/json", "Cache-Control": "no-store" },
+    "body": {
+      "error": {
+        "code": "service_unavailable",
+        "message": "Search is temporarily unavailable."
+      }
+    }
+  }
+}

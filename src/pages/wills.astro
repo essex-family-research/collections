@@ -1,0 +1,393 @@
+---
+// Public Wills catalogue — prerendered shell (lane A, tasks 2.1–2.4).
+// All result rendering and interaction happens client-side in
+// src/scripts/wills/main.ts; the API is mocked in e2e via contract fixtures.
+import "../styles/wills.css";
+
+export const prerender = true;
+
+const chips = ["Aylett", "Fyfield", "Yeoman", "South Weald"];
+---
+
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<meta
+			name="viewport"
+			content="width=device-width, initial-scale=1, viewport-fit=cover"
+		/>
+		<link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+		<link rel="icon" href="/favicon.ico" />
+		<meta name="generator" content={Astro.generator} />
+		<title>Wills — Essex Family Research</title>
+		<meta
+			name="description"
+			content="Search historic wills from Essex parishes and beyond by surname, parish, occupation or archive reference."
+		/>
+	</head>
+	<body>
+		<div class="w-page">
+			<!-- header — translucent sticky bar (safe-area aware) -->
+			<header class="w-header">
+				<div class="w-header-inner">
+					<span class="w-brand">Essex Family Research</span>
+					<nav class="w-nav" aria-label="Sections">
+						<span class="w-nav-current" aria-current="page">Wills</span>
+						<span class="w-nav-item">Maps</span>
+						<span class="w-nav-item">Learning</span>
+					</nav>
+				</div>
+			</header>
+
+			<!-- hero -->
+			<section class="w-hero">
+				<div class="w-hero-inner">
+					<h1 class="w-title">Find a will.<br />Take it home.</h1>
+					<p class="w-lede">
+						Historic wills from Essex parishes and beyond. Search by surname,
+						parish, occupation or archive reference — then download the PDF.
+					</p>
+
+					<form class="w-search" id="wills-search-form" role="search">
+						<svg
+							class="w-search-icon"
+							width="18"
+							height="18"
+							viewBox="0 0 24 24"
+							fill="none"
+							stroke="currentColor"
+							stroke-width="1.8"
+							stroke-linecap="round"
+							stroke-linejoin="round"
+							aria-hidden="true"
+							focusable="false"
+						>
+							<circle cx="11" cy="11" r="7"></circle>
+							<path d="m21 21-4.35-4.35"></path>
+						</svg>
+						<input
+							class="w-search-input"
+							id="wills-query"
+							type="search"
+							name="q"
+							placeholder="Surname, parish or place…"
+							aria-label="Search wills"
+							autocomplete="off"
+							enterkeyhint="search"
+						/>
+						<button
+							type="button"
+							class="w-search-clear"
+							id="wills-clear-query"
+							aria-label="Clear search"
+							hidden
+						>
+							<svg
+								width="15"
+								height="15"
+								viewBox="0 0 24 24"
+								fill="none"
+								stroke="currentColor"
+								stroke-width="1.8"
+								stroke-linecap="round"
+								aria-hidden="true"
+								focusable="false"
+							>
+								<path d="M18 6 6 18"></path>
+								<path d="m6 6 12 12"></path>
+							</svg>
+						</button>
+						<button type="submit" class="w-search-submit">Search</button>
+					</form>
+
+					<div class="w-chips" role="group" aria-label="Suggested searches">
+						{
+							chips.map((chip) => (
+								<button
+									type="button"
+									class="w-chip"
+									data-chip={chip}
+									aria-pressed="false"
+								>
+									{chip}
+									<svg
+										class="w-chip-arrow"
+										width="13"
+										height="13"
+										viewBox="0 0 24 24"
+										fill="none"
+										stroke="currentColor"
+										stroke-width="1.8"
+										stroke-linecap="round"
+										stroke-linejoin="round"
+										aria-hidden="true"
+										focusable="false"
+									>
+										<path d="M5 12h14"></path>
+										<path d="m12 5 7 7-7 7"></path>
+									</svg>
+								</button>
+							))
+						}
+					</div>
+				</div>
+			</section>
+
+			<!-- results -->
+			<main class="w-main" id="results">
+				<div class="w-main-inner">
+					<div class="w-results-head">
+						<h2>Wills</h2>
+						<p class="w-count-wrap">
+							<span class="w-count" id="wills-count" aria-live="polite"></span>
+							<button type="button" class="w-clear" id="wills-clear-filters" hidden>
+								<svg
+									width="13"
+									height="13"
+									viewBox="0 0 24 24"
+									fill="none"
+									stroke="currentColor"
+									stroke-width="1.8"
+									stroke-linecap="round"
+									stroke-linejoin="round"
+									aria-hidden="true"
+									focusable="false"
+								>
+									<path d="M3 12a9 9 0 1 0 2.64-6.36L3 8"></path>
+									<path d="M3 3v5h5"></path>
+								</svg>
+								Clear filters
+							</button>
+						</p>
+					</div>
+
+					<noscript>
+						<p class="w-state-text">
+							This catalogue needs JavaScript to load search results.
+						</p>
+					</noscript>
+
+					<!-- filters: parish / archive / century / sort / layout -->
+					<div class="w-filters">
+						<label class="w-field" for="wills-parish">
+							<span class="w-field-label">Parish</span>
+							<span class="w-select-wrap">
+								<select class="w-select" id="wills-parish">
+									<option value="">All parishes</option>
+								</select>
+								<svg
+									class="w-select-chevron"
+									width="15"
+									height="15"
+									viewBox="0 0 24 24"
+									fill="none"
+									stroke="currentColor"
+									stroke-width="1.8"
+									stroke-linecap="round"
+									stroke-linejoin="round"
+									aria-hidden="true"
+									focusable="false"
+								>
+									<path d="m6 9 6 6 6-6"></path>
+								</svg>
+							</span>
+						</label>
+
+						<label class="w-field" for="wills-archive">
+							<span class="w-field-label">Archive</span>
+							<span class="w-select-wrap">
+								<select class="w-select" id="wills-archive">
+									<option value="">All archives</option>
+								</select>
+								<svg
+									class="w-select-chevron"
+									width="15"
+									height="15"
+									viewBox="0 0 24 24"
+									fill="none"
+									stroke="currentColor"
+									stroke-width="1.8"
+									stroke-linecap="round"
+									stroke-linejoin="round"
+									aria-hidden="true"
+									focusable="false"
+								>
+									<path d="m6 9 6 6 6-6"></path>
+								</svg>
+							</span>
+						</label>
+
+						<label class="w-field" for="wills-century">
+							<span class="w-field-label">Century</span>
+							<span class="w-select-wrap">
+								<select class="w-select" id="wills-century">
+									<option value="">All centuries</option>
+								</select>
+								<svg
+									class="w-select-chevron"
+									width="15"
+									height="15"
+									viewBox="0 0 24 24"
+									fill="none"
+									stroke="currentColor"
+									stroke-width="1.8"
+									stroke-linecap="round"
+									stroke-linejoin="round"
+									aria-hidden="true"
+									focusable="false"
+								>
+									<path d="m6 9 6 6 6-6"></path>
+								</svg>
+							</span>
+						</label>
+
+						<label class="w-field" for="wills-sort">
+							<span class="w-field-label">Sort by</span>
+							<span class="w-select-wrap">
+								<select class="w-select" id="wills-sort">
+									<option value="relevance">Relevance</option>
+									<option value="surname-az" selected>Surname A–Z</option>
+									<option value="surname-za">Surname Z–A</option>
+									<option value="year-asc">Year · oldest first</option>
+									<option value="year-desc">Year · newest first</option>
+								</select>
+								<svg
+									class="w-select-chevron"
+									width="15"
+									height="15"
+									viewBox="0 0 24 24"
+									fill="none"
+									stroke="currentColor"
+									stroke-width="1.8"
+									stroke-linecap="round"
+									stroke-linejoin="round"
+									aria-hidden="true"
+									focusable="false"
+								>
+									<path d="m6 9 6 6 6-6"></path>
+								</svg>
+							</span>
+						</label>
+
+						<div class="w-field w-layout-field">
+							<span class="w-field-label" id="wills-layout-label">View</span>
+							<div
+								class="w-layout"
+								role="group"
+								aria-labelledby="wills-layout-label"
+							>
+								<button
+									type="button"
+									class="w-layout-btn"
+									id="wills-layout-list"
+									aria-label="List view"
+									aria-pressed="false"
+								>
+									<svg
+										width="16"
+										height="16"
+										viewBox="0 0 24 24"
+										fill="none"
+										stroke="currentColor"
+										stroke-width="1.8"
+										stroke-linecap="round"
+										stroke-linejoin="round"
+										aria-hidden="true"
+										focusable="false"
+									>
+										<path d="M8 6h13"></path>
+										<path d="M8 12h13"></path>
+										<path d="M8 18h13"></path>
+										<path d="M3 6h.01"></path>
+										<path d="M3 12h.01"></path>
+										<path d="M3 18h.01"></path>
+									</svg>
+								</button>
+								<button
+									type="button"
+									class="w-layout-btn"
+									id="wills-layout-grid"
+									aria-label="Grid view"
+									aria-pressed="true"
+								>
+									<svg
+										width="16"
+										height="16"
+										viewBox="0 0 24 24"
+										fill="none"
+										stroke="currentColor"
+										stroke-width="1.8"
+										stroke-linecap="round"
+										stroke-linejoin="round"
+										aria-hidden="true"
+										focusable="false"
+									>
+										<rect x="3" y="3" width="7" height="7" rx="1"></rect>
+										<rect x="14" y="3" width="7" height="7" rx="1"></rect>
+										<rect x="3" y="14" width="7" height="7" rx="1"></rect>
+										<rect x="14" y="14" width="7" height="7" rx="1"></rect>
+									</svg>
+								</button>
+							</div>
+						</div>
+					</div>
+
+					<!-- screen-reader status announcements (task 2.4) -->
+					<p
+						class="w-status w-sr-only"
+						id="wills-status"
+						role="status"
+						aria-live="polite"
+						aria-atomic="true"
+					>
+					</p>
+
+					<!-- loading / empty / error + results -->
+					<div id="w-results-region" aria-busy="false">
+						<div
+							class="w-skel-grid"
+							id="wills-skeleton"
+							aria-hidden="true"
+							hidden
+						>
+							<div class="w-skel"></div>
+							<div class="w-skel"></div>
+							<div class="w-skel"></div>
+							<div class="w-skel"></div>
+							<div class="w-skel"></div>
+							<div class="w-skel"></div>
+						</div>
+						<div class="w-state" id="wills-state" hidden></div>
+						<div class="w-results w-grid" id="wills-results" hidden></div>
+					</div>
+
+					<!-- visible pagination (task 2.2) -->
+					<nav class="w-pager" id="wills-pager" aria-label="Pagination" hidden>
+						<button type="button" class="w-pager-btn" id="wills-prev">
+							← Previous
+						</button>
+						<span class="w-page-info" id="wills-page-info">Page 1</span>
+						<button type="button" class="w-pager-btn" id="wills-next">
+							Next →
+						</button>
+					</nav>
+				</div>
+			</main>
+
+			<footer class="w-footer">
+				<div class="w-footer-inner">
+					<span>Essex Family Research</span>
+					<span>Wills archive</span>
+				</div>
+			</footer>
+		</div>
+
+		<!-- detail dialog (content rendered client-side) -->
+		<dialog class="w-detail" id="wills-detail" aria-label="Will detail"></dialog>
+
+		<script>
+			import { initWillsPage } from "../scripts/wills/main.ts";
+			initWillsPage();
+		</script>
+	</body>
+</html>

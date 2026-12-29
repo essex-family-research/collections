@@ -1,0 +1,460 @@
+{
+  "meta": {
+    "schema": "essex-collections.wills.golden.v1",
+    "seed": "wills-10k-v1",
+    "datasetRows": 10000,
+    "note": "Exact kinds must return the named record first; one-edit-typo must place it in the top five after stronger exact/prefix matches (verified against a live DB by lane B)."
+  },
+  "queries": [
+    {
+      "id": "gq-01",
+      "q": "EX/DP/1603/142",
+      "kind": "exact-reference",
+      "expect": {
+        "type": "rank1",
+        "willId": "a1000000-0000-4000-8000-000000000001"
+      }
+    },
+    {
+      "id": "gq-02",
+      "q": "SF/DP/1655/217",
+      "kind": "exact-reference",
+      "expect": {
+        "type": "rank1",
+        "willId": "a1000000-0000-4000-8000-000000000002"
+      }
+    },
+    {
+      "id": "gq-03",
+      "q": "EX/DP/1701/058",
+      "kind": "exact-reference",
+      "expect": {
+        "type": "rank1",
+        "willId": "a1000000-0000-4000-8000-000000000003"
+      }
+    },
+    {
+      "id": "gq-04",
+      "q": "KH/DP/1588/311",
+      "kind": "exact-reference",
+      "expect": {
+        "type": "rank1",
+        "willId": "a1000000-0000-4000-8000-000000000004"
+      }
+    },
+    {
+      "id": "gq-05",
+      "q": "NR/DP/1733/094",
+      "kind": "exact-reference",
+      "expect": {
+        "type": "rank1",
+        "willId": "a1000000-0000-4000-8000-000000000005"
+      }
+    },
+    {
+      "id": "gq-06",
+      "q": "SF/DP/1677/163",
+      "kind": "exact-reference",
+      "expect": {
+        "type": "rank1",
+        "willId": "a1000000-0000-4000-8000-000000000006"
+      }
+    },
+    {
+      "id": "gq-07",
+      "q": "EX/DP/1642/226",
+      "kind": "exact-reference",
+      "expect": {
+        "type": "rank1",
+        "willId": "a1000000-0000-4000-8000-000000000007"
+      }
+    },
+    {
+      "id": "gq-08",
+      "q": "NR/DP/1750/075",
+      "kind": "exact-reference",
+      "expect": {
+        "type": "rank1",
+        "willId": "a1000000-0000-4000-8000-000000000008"
+      }
+    },
+    {
+      "id": "gq-09",
+      "q": "KH/DP/1619/188",
+      "kind": "exact-reference",
+      "expect": {
+        "type": "rank1",
+        "willId": "a1000000-0000-4000-8000-000000000009"
+      }
+    },
+    {
+      "id": "gq-10",
+      "q": "EX/DP/1690/132",
+      "kind": "exact-reference",
+      "expect": {
+        "type": "rank1",
+        "willId": "a1000000-0000-4000-8000-000000000010"
+      }
+    },
+    {
+      "id": "gq-11",
+      "q": "SF/DP/1725/047",
+      "kind": "exact-reference",
+      "expect": {
+        "type": "rank1",
+        "willId": "a1000000-0000-4000-8000-000000000011"
+      }
+    },
+    {
+      "id": "gq-12",
+      "q": "NR/DP/1666/290",
+      "kind": "exact-reference",
+      "expect": {
+        "type": "rank1",
+        "willId": "a1000000-0000-4000-8000-000000000012"
+      }
+    },
+    {
+      "id": "gq-13",
+      "q": "Martha Fairweather",
+      "kind": "exact-full-name",
+      "expect": {
+        "type": "rank1",
+        "willId": "a1000000-0000-4000-8000-000000000001"
+      }
+    },
+    {
+      "id": "gq-14",
+      "q": "Thomas Blackhall",
+      "kind": "exact-full-name",
+      "expect": {
+        "type": "rank1",
+        "willId": "a1000000-0000-4000-8000-000000000002"
+      }
+    },
+    {
+      "id": "gq-15",
+      "q": "Elizabeth Coldwell",
+      "kind": "exact-full-name",
+      "expect": {
+        "type": "rank1",
+        "willId": "a1000000-0000-4000-8000-000000000003"
+      }
+    },
+    {
+      "id": "gq-16",
+      "q": "William Eastgate",
+      "kind": "exact-full-name",
+      "expect": {
+        "type": "rank1",
+        "willId": "a1000000-0000-4000-8000-000000000004"
+      }
+    },
+    {
+      "id": "gq-17",
+      "q": "Alice Fenwick",
+      "kind": "exact-full-name",
+      "expect": {
+        "type": "rank1",
+        "willId": "a1000000-0000-4000-8000-000000000005"
+      }
+    },
+    {
+      "id": "gq-18",
+      "q": "John Grantham",
+      "kind": "exact-full-name",
+      "expect": {
+        "type": "rank1",
+        "willId": "a1000000-0000-4000-8000-000000000006"
+      }
+    },
+    {
+      "id": "gq-19",
+      "q": "Rose Hartwell",
+      "kind": "exact-full-name",
+      "expect": {
+        "type": "rank1",
+        "willId": "a1000000-0000-4000-8000-000000000007"
+      }
+    },
+    {
+      "id": "gq-20",
+      "q": "Henry Ingelow",
+      "kind": "exact-full-name",
+      "expect": {
+        "type": "rank1",
+        "willId": "a1000000-0000-4000-8000-000000000008"
+      }
+    },
+    {
+      "id": "gq-21",
+      "q": "Joan Kingsley",
+      "kind": "exact-full-name",
+      "expect": {
+        "type": "rank1",
+        "willId": "a1000000-0000-4000-8000-000000000009"
+      }
+    },
+    {
+      "id": "gq-22",
+      "q": "Robert Lomax",
+      "kind": "exact-full-name",
+      "expect": {
+        "type": "rank1",
+        "willId": "a1000000-0000-4000-8000-000000000010"
+      }
+    },
+    {
+      "id": "gq-23",
+      "q": "Fairweather",
+      "kind": "exact-surname",
+      "expect": {
+        "type": "rank1",
+        "willId": "a1000000-0000-4000-8000-000000000001"
+      }
+    },
+    {
+      "id": "gq-24",
+      "q": "Blackhall",
+      "kind": "exact-surname",
+      "expect": {
+        "type": "rank1",
+        "willId": "a1000000-0000-4000-8000-000000000002"
+      }
+    },
+    {
+      "id": "gq-25",
+      "q": "Coldwell",
+      "kind": "exact-surname",
+      "expect": {
+        "type": "rank1",
+        "willId": "a1000000-0000-4000-8000-000000000003"
+      }
+    },
+    {
+      "id": "gq-26",
+      "q": "Eastgate",
+      "kind": "exact-surname",
+      "expect": {
+        "type": "rank1",
+        "willId": "a1000000-0000-4000-8000-000000000004"
+      }
+    },
+    {
+      "id": "gq-27",
+      "q": "Fenwick",
+      "kind": "exact-surname",
+      "expect": {
+        "type": "rank1",
+        "willId": "a1000000-0000-4000-8000-000000000005"
+      }
+    },
+    {
+      "id": "gq-28",
+      "q": "Grantham",
+      "kind": "exact-surname",
+      "expect": {
+        "type": "rank1",
+        "willId": "a1000000-0000-4000-8000-000000000006"
+      }
+    },
+    {
+      "id": "gq-29",
+      "q": "Hartwell",
+      "kind": "exact-surname",
+      "expect": {
+        "type": "rank1",
+        "willId": "a1000000-0000-4000-8000-000000000007"
+      }
+    },
+    {
+      "id": "gq-30",
+      "q": "Ingelow",
+      "kind": "exact-surname",
+      "expect": {
+        "type": "rank1",
+        "willId": "a1000000-0000-4000-8000-000000000008"
+      }
+    },
+    {
+      "id": "gq-31",
+      "q": "Fairw",
+      "kind": "surname-prefix",
+      "expect": {
+        "type": "rank1",
+        "willId": "a1000000-0000-4000-8000-000000000001"
+      }
+    },
+    {
+      "id": "gq-32",
+      "q": "Black",
+      "kind": "surname-prefix",
+      "expect": {
+        "type": "rank1",
+        "willId": "a1000000-0000-4000-8000-000000000002"
+      }
+    },
+    {
+      "id": "gq-33",
+      "q": "Coldw",
+      "kind": "surname-prefix",
+      "expect": {
+        "type": "rank1",
+        "willId": "a1000000-0000-4000-8000-000000000003"
+      }
+    },
+    {
+      "id": "gq-34",
+      "q": "Eastg",
+      "kind": "surname-prefix",
+      "expect": {
+        "type": "rank1",
+        "willId": "a1000000-0000-4000-8000-000000000004"
+      }
+    },
+    {
+      "id": "gq-35",
+      "q": "Fenwi",
+      "kind": "surname-prefix",
+      "expect": {
+        "type": "rank1",
+        "willId": "a1000000-0000-4000-8000-000000000005"
+      }
+    },
+    {
+      "id": "gq-36",
+      "q": "Grant",
+      "kind": "surname-prefix",
+      "expect": {
+        "type": "rank1",
+        "willId": "a1000000-0000-4000-8000-000000000006"
+      }
+    },
+    {
+      "id": "gq-37",
+      "q": "Hartw",
+      "kind": "surname-prefix",
+      "expect": {
+        "type": "rank1",
+        "willId": "a1000000-0000-4000-8000-000000000007"
+      }
+    },
+    {
+      "id": "gq-38",
+      "q": "Ingel",
+      "kind": "surname-prefix",
+      "expect": {
+        "type": "rank1",
+        "willId": "a1000000-0000-4000-8000-000000000008"
+      }
+    },
+    {
+      "id": "gq-39",
+      "q": "Kings",
+      "kind": "surname-prefix",
+      "expect": {
+        "type": "rank1",
+        "willId": "a1000000-0000-4000-8000-000000000009"
+      }
+    },
+    {
+      "id": "gq-40",
+      "q": "Loma",
+      "kind": "surname-prefix",
+      "expect": {
+        "type": "rank1",
+        "willId": "a1000000-0000-4000-8000-000000000010"
+      }
+    },
+    {
+      "id": "gq-41",
+      "q": "Fairweathr",
+      "kind": "one-edit-typo",
+      "expect": {
+        "type": "top5",
+        "willId": "a1000000-0000-4000-8000-000000000001"
+      }
+    },
+    {
+      "id": "gq-42",
+      "q": "Blackhal",
+      "kind": "one-edit-typo",
+      "expect": {
+        "type": "top5",
+        "willId": "a1000000-0000-4000-8000-000000000002"
+      }
+    },
+    {
+      "id": "gq-43",
+      "q": "Coldwel",
+      "kind": "one-edit-typo",
+      "expect": {
+        "type": "top5",
+        "willId": "a1000000-0000-4000-8000-000000000003"
+      }
+    },
+    {
+      "id": "gq-44",
+      "q": "Eastgat",
+      "kind": "one-edit-typo",
+      "expect": {
+        "type": "top5",
+        "willId": "a1000000-0000-4000-8000-000000000004"
+      }
+    },
+    {
+      "id": "gq-45",
+      "q": "Fenwic",
+      "kind": "one-edit-typo",
+      "expect": {
+        "type": "top5",
+        "willId": "a1000000-0000-4000-8000-000000000005"
+      }
+    },
+    {
+      "id": "gq-46",
+      "q": "Granthan",
+      "kind": "one-edit-typo",
+      "expect": {
+        "type": "top5",
+        "willId": "a1000000-0000-4000-8000-000000000006"
+      }
+    },
+    {
+      "id": "gq-47",
+      "q": "Hartwel",
+      "kind": "one-edit-typo",
+      "expect": {
+        "type": "top5",
+        "willId": "a1000000-0000-4000-8000-000000000007"
+      }
+    },
+    {
+      "id": "gq-48",
+      "q": "Ingelo",
+      "kind": "one-edit-typo",
+      "expect": {
+        "type": "top5",
+        "willId": "a1000000-0000-4000-8000-000000000008"
+      }
+    },
+    {
+      "id": "gq-49",
+      "q": "Kingsly",
+      "kind": "one-edit-typo",
+      "expect": {
+        "type": "top5",
+        "willId": "a1000000-0000-4000-8000-000000000009"
+      }
+    },
+    {
+      "id": "gq-50",
+      "q": "Loman",
+      "kind": "one-edit-typo",
+      "expect": {
+        "type": "top5",
+        "willId": "a1000000-0000-4000-8000-000000000010"
+      }
+    }
+  ]
+}

@@ -43,6 +43,7 @@ before(
       ["run", "preview", "--", "--ignore-lock", "--port", "44321"],
       {
         cwd: repoRoot,
+        env: { ...process.env, WILLS_PUBLIC_CATALOGUE_ENABLED: "" },
         stdio: ["ignore", "pipe", "pipe"],
         detached: true,
       },
@@ -101,6 +102,20 @@ test("GET / serves the home page as HTML", async () => {
   const html = await res.text();
   assert.match(html, /<html/i);
   assert.match(html, /<\/html>/i);
+});
+
+test("Wills APIs fail closed until distributed edge limits are ready", async () => {
+  for (const route of ["/api/wills/search", "/api/wills/facets"]) {
+    const res = await fetch(`${BASE}${route}`);
+    assert.equal(res.status, 503, `${route} must not query the DB by default`);
+    assert.equal(res.headers.get("cache-control"), "no-store");
+    assert.deepEqual(await res.json(), {
+      error: {
+        code: "service_unavailable",
+        message: "Search is temporarily unavailable.",
+      },
+    });
+  }
 });
 
 test("unknown routes do not leak server internals", async () => {

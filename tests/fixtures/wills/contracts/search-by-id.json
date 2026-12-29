@@ -1,0 +1,30 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/wills/search",
+    "query": { "id": "5f2b1c8e-9d47-4a6b-8c31-2e7a90b5d001" }
+  },
+  "response": {
+    "status": 200,
+    "headers": { "Content-Type": "application/json", "Cache-Control": "public, max-age=60" },
+    "body": {
+      "items": [
+        {
+          "id": "5f2b1c8e-9d47-4a6b-8c31-2e7a90b5d001",
+          "surname": "Fairweather",
+          "firstName": "Martha",
+          "year": 1603,
+          "century": 17,
+          "parish": "St Margaret's",
+          "occupation": "Weaver",
+          "county": "Essex",
+          "archive": "Essex Record Office",
+          "reference": "EX/DP/1603/142",
+          "hasPdf": true
+        }
+      ],
+      "nextCursor": null,
+      "total": 1
+    }
+  }
+}
