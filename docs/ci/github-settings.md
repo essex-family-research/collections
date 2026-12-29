@@ -47,6 +47,13 @@ failed post-merge `production-verify` dispatch alerts and exits nonzero
 without unmerging. No branch protection, ruleset, or bypass list was weakened
 to enable this.
 
+**Verification honesty for the external/fork block:** the guard is enforced by
+the trigger payload validation (`head_repository.id == repository.id` — fork
+runs are rejected before any API read) and by `evaluateAutoMerge`, and is
+unit-tested, but **no live external/fork PR has ever been opened** — there is
+no live fork evidence, only code, tests, and the settings/ruleset reads
+recorded above and in [auto-merge-proof](auto-merge-proof.md).
+
 `scripts/ci/merge-pr.mjs` remains a manual/diagnostic gated merge path with its
 own exact-commit guards; the ruleset's required `quality-gate` check is the
 server-enforced control for every merge, automated or manual.
@@ -114,16 +121,23 @@ safe only for approving PRs authored by others (e.g. `Keepgoing-30`).
 
 **Status honesty:** the allowlist membership and the exception removal are
 implemented and unit-verified (`tests/unit/independent-qa.test.mjs`,
-`tests/unit/auto-merge.test.mjs`). A **live** `michael-ai-qa[bot]` approval
-satisfying the gate/auto-merge on a real PR is **not yet verified** — that is
-observed when the next QA-required PR is reviewed by the bot. Independent of
-this, **production deployment is active** (Workers Builds connected; first
-production deploy verified live, version `dd27b417-d0b1-44d0-b22b-33dce9c1934e` —
-see [cloudflare-deployment](cloudflare-deployment.md)); the remaining owner
-step is setting `PRODUCTION_URL` (App gets HTTP 403 `actions:read`), until
-which `production-verify` fails closed with its explicit blocker — and after
-which it would still fail closed on the current `commit:"main"` health
-mismatch until that fix lands — see [autonomous-workflow](autonomous-workflow.md).
+`tests/unit/auto-merge.test.mjs`), and a **live** `michael-ai-qa[bot]`
+exact-SHA approval satisfying the automated QA gate **is now verified**:
+approvals observed on PR #4 (`ef54d8a`) and PR #6 (`2a0854d`), and on PR #6
+the approval drove `auto-merge.mjs` all the way to the squash merge
+(`78f0fc6`, auto-merge run 52488678407) with no human merge click — see
+[auto-merge-proof](auto-merge-proof.md). Independent of this, **production
+deployment is active** (Workers Builds connected; every merge since PR #5 has
+deployed and been verified with health `commit=<merge SHA>` + homepage 200 —
+first deploy version `dd27b417-d0b1-44d0-b22b-33dce9c1934e` — see
+[cloudflare-deployment](cloudflare-deployment.md)); the remaining owner step
+is setting `PRODUCTION_URL` (App gets HTTP 403 `Resource not accessible by
+integration` on repository variables — re-verified for GET 2026-12-29, POST
+also 403), until which `production-verify` fails closed with its explicit
+blocker. The earlier `commit:"main"` health mismatch is **fixed**: the
+fail-closed resolver landed in PR #6 (`78f0fc6`) and its deploy is verified
+(health `commit=78f0fc6…`, homepage 200) — see
+[autonomous-workflow](autonomous-workflow.md).
 
 ## Freshness of merge evidence
 

@@ -15,9 +15,12 @@ to this repository. GitHub Actions tests and merges; Cloudflare builds/deploys
   `dd27b417-d0b1-44d0-b22b-33dce9c1934e`. Coordinator-verified:
   `GET /api/health` → HTTP 200 `{"status":"ok","service":"collections","version":"0.0.1",...}`
   and the homepage → HTTP 200. (The first deploy's `commit` field reported
-  the invalid value `"main"` — see the known issue below. The latest `main`
-  deploy reports the full SHA: re-observed first-hand 2026-12-29 →
-  `commit` = `2db939cf6dc05297740076860357b1ca6a106f6a`, homepage 200.)
+  the invalid value `"main"` — see the known issue below.) **Every merge since
+  has deployed and been verified with its own SHA:** `2db939c` (PR #5),
+  `6507bb1` (PR #4), and `78f0fc6afa42c1a9fc9e053ba4310b4cc3bbdf2b` (PR #6) —
+  each confirmed as health `commit=<merge SHA>` + homepage 200; the current
+  latest (`78f0fc6…`) re-observed first-hand 2026-12-29 via both a plain
+  `GET /api/health` and a local `verify-production.mjs` run (`ok: true`).
 - **Preview/non-production branch builds are OFF — Michael-confirmed, not
   team-verified.** Michael confirmed on 2026-12-29 01:18 MST that the
   "Builds for Preview branches" toggle is OFF. The team cannot independently
@@ -26,16 +29,26 @@ to this repository. GitHub Actions tests and merges; Cloudflare builds/deploys
   Earlier PR #5 head `3aef2ad` did show a successful
   "Workers Builds: collections" check (observed before/around the toggle
   change); that observation is recorded but not treated as contradicting the
-  toggle, and preview-off is **not** claimed as team-verified.
+  toggle, and preview-off is **not** claimed as team-verified. It is further
+  corroborated by the absence of any Workers Builds check on PR head commits
+  across PRs — still not a dashboard read.
 - **`PRODUCTION_URL` is pending Michael (owner step).** The repository
-  GitHub App cannot set repository variables (HTTP 403, `actions:read`), so
-  `PRODUCTION_URL` (expected value
-  `https://collections.wudessex.workers.dev`) must be set by Michael. The
-  `production-verify` workflow (workflow id `472631536`) is active and fails
-  closed with an explicit blocker while the variable is unset.
+  GitHub App cannot set repository variables (HTTP 403
+  `Resource not accessible by integration` — GET re-verified first-hand
+  2026-12-29 on both the single-variable and list endpoints; an earlier POST
+  attempt also returned 403, coordinator-verified), so `PRODUCTION_URL`
+  (expected value `https://collections.wudessex.workers.dev`) must be set by
+  Michael. The `production-verify` workflow (workflow id `472631536`) is
+  active: auto-merge dispatched it right after the PR #6 merge (run
+  52488730955, head `78f0fc6`, 2026-12-29T09:12:45Z) and it also runs on
+  pushes; each run fails closed for the variable alone (52488730955 failed at
+  the "Verify production identity and health" step). The script itself is
+  proven against production: a local run with expected SHA `78f0fc6…`
+  returns `ok: true` (health 200, homepage 200 — re-run first-hand 2026-12-29).
 - The Builds API remains **HTTP 403** with the team token, so build
   settings, build history, and effective build variables are readable only
-  by the owner in the dashboard.
+  by the owner in the dashboard; Worker runtime error logs are likewise not
+  readable from this environment — both stay **unverified**.
 
 ## One-time owner setup (dashboard steps; completed items marked)
 
@@ -44,7 +57,9 @@ to this repository. GitHub Actions tests and merges; Cloudflare builds/deploys
   identity `collections`, production branch `main`, root `/`, bindings, and
   billing impact — done; first production deploy verified above.
 - [ ] Set the GitHub repository variable `PRODUCTION_URL` (owner-only; the
-  App gets HTTP 403 `actions:read`) — pending Michael.
+  App gets HTTP 403 `Resource not accessible by integration` on repository
+  variables — GET re-verified first-hand 2026-12-29, POST also 403) —
+  pending Michael.
 - [ ] Owner reads Worker → Settings → Build to confirm the effective build
   command and build variables (needed to close the `commit=main` diagnosis
   below; team access needs a token with `workers-ci.read`).
@@ -77,7 +92,7 @@ Production credentials must never be available to pull-request code. The
 `production-verify` workflow fails closed with an explicit blocker message
 while `PRODUCTION_URL` is unset (pending Michael — see above).
 
-## Known issue: `/api/health` reported `commit: "main"` on the first deploy (diagnosed; fail-closed fix implemented in this PR)
+## Known issue: `/api/health` reported `commit: "main"` on the first deploy (diagnosed; fail-closed fix landed in PR #6 and is verified in production)
 
 **Observed:** the **first** Production deploy returned `"commit":"main"`
 instead of the deployed commit SHA (coordinator-verified 2026-12-29). The
@@ -132,27 +147,32 @@ unverified (Builds API 403 — see below).
 `scripts/ci/verify-production.mjs:52` reports a commit mismatch and exits 1.
 Before this fix, an invalid build value produced
 `commit mismatch: expected <40-hex sha>, got main`; with the fail-closed
-resolver in this PR an invalid value reports `unknown`, so verification
+resolver (landed in PR #6) an invalid value reports `unknown`, so verification
 still fails — but never by matching a branch name — while the current
-production value (full main SHA) matches an expected SHA. The same
+production value (full main SHA, `78f0fc6afa42c1a9fc9e053ba4310b4cc3bbdf2b`)
+matches an expected SHA. The same
 `validateHealth` helper backs the post-`--execute` rollback health poll, so
-rollback verification behaves identically. Recommended order: land this
-health fix, then set `PRODUCTION_URL`.
+rollback verification behaves identically. The recommended order has been
+followed: the health fix landed first (PR #6, deploy verified) — setting
+`PRODUCTION_URL` is now the only remaining step.
 
-**Fix status (this PR is the planned QA-required follow-up):**
+**Fix status (delivered by PR #6, the QA-required follow-up; re-verified 2026-12-29):**
 
-1. **Done in this PR:** pure `resolveCommit` helper (`src/lib/commit.mjs`)
+1. **Done — landed in PR #6 (`78f0fc6`), deployed and verified:** pure
+   `resolveCommit` helper (`src/lib/commit.mjs`)
    — only a hex SHA (7–40 chars, normalized lowercase) is reported;
    `"main"`, `""`, `undefined`/`null`, non-hex text, and 41+-char hex all
    report `unknown` — and `src/pages/api/health.ts` routes
    `PUBLIC_COMMIT_SHA` through it. Unit tests:
-   `tests/unit/health-commit.test.mjs`.
+   `tests/unit/health-commit.test.mjs` (331/331 with the PR head
+   `2a0854d`, DeepSeek QA PASS). Production now reports
+   `commit=78f0fc6afa42c1a9fc9e053ba4310b4cc3bbdf2b`, homepage 200.
 2. **Not implemented — still planned:** the `scripts/ci/assert-commit-sha.mjs`
    build-command guard (fails the CI build on a missing/non-SHA
    `$WORKERS_CI_COMMIT_SHA`, keeping the `unknown` fallback for local
    builds), plus owner confirmation of — and correction of any drift in —
    the dashboard build command/variables (Builds API 403 blocks team reads).
-3. **Unit tests done (this PR).** The build-artifact assertion was executed
+3. **Unit tests done (with PR #6).** The build-artifact assertion was executed
    as a local PR gate, not added as a permanent test: building with
    `PUBLIC_COMMIT_SHA=main` inlines `resolveCommit("main")` (the built chunk
    no longer contains `var COMMIT = "main"`) and the built preview server
@@ -160,6 +180,10 @@ health fix, then set `PRODUCTION_URL`.
    SHA. The existing contracts (`tests/e2e/health.spec.ts:14`,
    `tests/integration/server.test.mjs:84` — `/^([0-9a-f]{7,40}|unknown)$/`)
    keep guarding every build.
-4. **Pending:** after this PR merges and Workers Builds deploys `main`, run
-   `production-verify` (once the owner sets `PRODUCTION_URL`) and confirm it
-   reports the pushed main SHA in `commit` with HTTP 200 and homepage 200.
+4. **Deploy verification done; `production-verify` still variable-blocked.**
+   PR #6 merged (auto-merge run 52488678407) and Workers Builds deployed
+   `main` — health `commit=78f0fc6…` + homepage 200 verified first-hand
+   2026-12-29, and `node scripts/ci/verify-production.mjs --url
+   https://collections.wudessex.workers.dev --commit 78f0fc6…` passes
+   locally. The workflow run itself (52488730955) still fails closed solely
+   on the unset `PRODUCTION_URL` — pending Michael, as above.
