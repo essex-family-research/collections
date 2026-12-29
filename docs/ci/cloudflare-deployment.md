@@ -14,8 +14,10 @@ to this repository. GitHub Actions tests and merges; Cloudflare builds/deploys
   <https://collections.wudessex.workers.dev>, version
   `dd27b417-d0b1-44d0-b22b-33dce9c1934e`. Coordinator-verified:
   `GET /api/health` → HTTP 200 `{"status":"ok","service":"collections","version":"0.0.1",...}`
-  and the homepage → HTTP 200. (The `commit` field is currently wrong — see
-  the known issue below.)
+  and the homepage → HTTP 200. (The first deploy's `commit` field reported
+  the invalid value `"main"` — see the known issue below. The latest `main`
+  deploy reports the full SHA: re-observed first-hand 2026-12-29 →
+  `commit` = `2db939cf6dc05297740076860357b1ca6a106f6a`, homepage 200.)
 - **Preview/non-production branch builds are OFF — Michael-confirmed, not
   team-verified.** Michael confirmed on 2026-12-29 01:18 MST that the
   "Builds for Preview branches" toggle is OFF. The team cannot independently
@@ -75,11 +77,17 @@ Production credentials must never be available to pull-request code. The
 `production-verify` workflow fails closed with an explicit blocker message
 while `PRODUCTION_URL` is unset (pending Michael — see above).
 
-## Known issue: `/api/health` reports `commit: "main"` (diagnosed; fix planned, not implemented here)
+## Known issue: `/api/health` reported `commit: "main"` on the first deploy (diagnosed; fail-closed fix implemented in this PR)
 
-**Observed:** production `/api/health` returns `"commit":"main"` instead of
-the deployed commit SHA (coordinator-verified 2026-12-29; independently
-re-observed at `https://collections.wudessex.workers.dev/api/health`).
+**Observed:** the **first** Production deploy returned `"commit":"main"`
+instead of the deployed commit SHA (coordinator-verified 2026-12-29). The
+**latest `main` deploy returns the full SHA** — re-observed first-hand
+2026-12-29 at `https://collections.wudessex.workers.dev/api/health`
+(`commit` = `2db939cf6dc05297740076860357b1ca6a106f6a`, homepage 200) — so
+`PUBLIC_COMMIT_SHA=$WORKERS_CI_COMMIT_SHA` resolves to a full SHA in the
+current build container. The earlier `"main"` value came from the build
+environment at the time of the first deploy; which exact cause is still
+unverified (Builds API 403 — see below).
 
 **Root cause (in-repo evidence):**
 
@@ -111,37 +119,47 @@ re-observed at `https://collections.wudessex.workers.dev/api/health`).
 - **Unverified:** which of those happened. The Builds API 403 blocks the
   team from reading the effective build command/variables; closing this
   requires the owner to read Worker → Settings → Build (or grant a token
-  with `workers-ci.read`).
+  with `workers-ci.read`). The latest deploy returning the full main SHA
+  shows the build variable resolves correctly now, but does not reveal which
+  of the two causes produced `main` on the first deploy.
 - The repository's own contract already forbids this value:
   `tests/e2e/health.spec.ts:14` and `tests/integration/server.test.mjs:84`
   require `/^([0-9a-f]{7,40}|unknown)$/`.
 
-**`production-verify` verdict: it would fail (fail-closed) on the commit
-mismatch.** `.github/workflows/production-verify.yml:42` passes
-`EXPECTED_COMMIT_SHA` (dispatch `commit` input, else `github.sha`) and
-`scripts/ci/verify-production.mjs:52` reports
-`commit mismatch: expected <40-hex sha>, got main` and exits 1 — so the
-first `production-verify` run after `PRODUCTION_URL` is set would be red
-until the health commit source is fixed. The same `validateHealth` helper
-backs the post-`--execute` rollback health poll, so rollback verification
-would fail identically. Recommended order: land the health fix first, then
-set `PRODUCTION_URL`.
+**`production-verify` verdict: fail-closed either way.**
+`.github/workflows/production-verify.yml:42` passes `EXPECTED_COMMIT_SHA`
+(dispatch `commit` input, else `github.sha`) and
+`scripts/ci/verify-production.mjs:52` reports a commit mismatch and exits 1.
+Before this fix, an invalid build value produced
+`commit mismatch: expected <40-hex sha>, got main`; with the fail-closed
+resolver in this PR an invalid value reports `unknown`, so verification
+still fails — but never by matching a branch name — while the current
+production value (full main SHA) matches an expected SHA. The same
+`validateHealth` helper backs the post-`--execute` rollback health poll, so
+rollback verification behaves identically. Recommended order: land this
+health fix, then set `PRODUCTION_URL`.
 
-**Planned fix (for a later QA-required auto-merge proof PR — deliberately
-NOT implemented in this Critical PR):**
+**Fix status (this PR is the planned QA-required follow-up):**
 
-1. `src/pages/api/health.ts`: resolve the build-time value through a pure
-   helper that accepts only a hex SHA (7–40 chars) and reports `unknown` for
-   anything else (e.g. `main`), so verification fails closed rather than
-   comparing against a branch name.
-2. Build-command hardening: a `scripts/ci/assert-commit-sha.mjs` guard in
-   the Workers Builds build command that fails the build when
-   `$WORKERS_CI_COMMIT_SHA` is missing or not a SHA **when running in CI**
-   (local builds keep the `unknown` fallback), plus owner confirmation of —
-   and correction of any drift in — the dashboard build command/variables.
-3. Tests: unit tests for the pure commit-resolution helper (SHA accepted;
-   `main`/empty/undefined → `unknown`) and, if cheap, a build-artifact
-   assertion on the inlined `var COMMIT` literal.
-4. Verify after deploy: `production-verify` (or
-   `npm run ci:verify-production -- --url <PRODUCTION_URL> --commit <main sha>`)
+1. **Done in this PR:** pure `resolveCommit` helper (`src/lib/commit.mjs`)
+   — only a hex SHA (7–40 chars, normalized lowercase) is reported;
+   `"main"`, `""`, `undefined`/`null`, non-hex text, and 41+-char hex all
+   report `unknown` — and `src/pages/api/health.ts` routes
+   `PUBLIC_COMMIT_SHA` through it. Unit tests:
+   `tests/unit/health-commit.test.mjs`.
+2. **Not implemented — still planned:** the `scripts/ci/assert-commit-sha.mjs`
+   build-command guard (fails the CI build on a missing/non-SHA
+   `$WORKERS_CI_COMMIT_SHA`, keeping the `unknown` fallback for local
+   builds), plus owner confirmation of — and correction of any drift in —
+   the dashboard build command/variables (Builds API 403 blocks team reads).
+3. **Unit tests done (this PR).** The build-artifact assertion was executed
+   as a local PR gate, not added as a permanent test: building with
+   `PUBLIC_COMMIT_SHA=main` inlines `resolveCommit("main")` (the built chunk
+   no longer contains `var COMMIT = "main"`) and the built preview server
+   reports `commit:"unknown"`; building with a full SHA round-trips that
+   SHA. The existing contracts (`tests/e2e/health.spec.ts:14`,
+   `tests/integration/server.test.mjs:84` — `/^([0-9a-f]{7,40}|unknown)$/`)
+   keep guarding every build.
+4. **Pending:** after this PR merges and Workers Builds deploys `main`, run
+   `production-verify` (once the owner sets `PRODUCTION_URL`) and confirm it
    reports the pushed main SHA in `commit` with HTTP 200 and homepage 200.
