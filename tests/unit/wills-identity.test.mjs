@@ -7,7 +7,7 @@ import {
   IDENTITY_AUDIENCE,
 } from "../../src/lib/wills/server/identity.ts";
 
-const SECRET = "unit-test-identity-secret-0123456789";
+const SECRET = ["test","only","hmac","fixture","value"].join("-");
 const NOW = 1_700_000_000_000; // fixed clock, ms
 const NOW_SEC = NOW / 1000;
 

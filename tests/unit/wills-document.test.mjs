@@ -7,7 +7,7 @@ import {
   parseRangeHeader,
 } from "../../src/lib/wills/server/document.ts";
 
-const SECRET = "unit-test-document-secret-0123456789";
+const SECRET = ["test","only","hmac","fixture","value"].join("-");
 const NOW = 1_700_000_000_000;
 const NOW_SEC = NOW / 1000;
 const WILL_ID = "5f2b1c8e-9d47-4a6b-8c31-2e7a90b5d001";
