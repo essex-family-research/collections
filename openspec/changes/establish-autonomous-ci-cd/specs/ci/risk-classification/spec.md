@@ -13,11 +13,16 @@ The classifier SHALL determine risk from the git diff (added, modified,
 deleted, and renamed files plus their content, affected scope, and
 server/client, security, database, authentication, deployment, and OpenSpec
 impact). It MUST NOT rely only on line count, commit messages, PR labels, or
-agent claims.
+agent claims. For renames and copies the OLD path SHALL also be classified,
+so moving a Critical file away cannot lower risk.
 
 #### Scenario: Single-line authorization change is Critical
 - **WHEN** a change modifies one line of authorization logic
 - **THEN** the classifier assigns Critical risk
+
+#### Scenario: Renaming a Critical file away stays Critical
+- **WHEN** a change renames `.github/workflows/ci.yml` (or `cloudflare.config.ts`) to a non-critical path such as `docs/`
+- **THEN** the classifier classifies both the old and the new path and assigns Critical risk with the independent QA gate
 
 #### Scenario: CSS-only change is Low risk
 - **WHEN** a change only modifies presentation CSS such as color, typography, spacing, borders, or button styling with no logic impact
@@ -26,6 +31,21 @@ agent claims.
 #### Scenario: Unknown scope defaults to Full CI Suite
 - **WHEN** the classifier cannot confidently determine the impact of the changed files
 - **THEN** it selects the Full CI Suite as the default test matrix
+
+### Requirement: Diff content must not spoof file paths
+The classifier SHALL parse `---`/`+++` file headers only before the first
+hunk header (`@@`). Hunk content that resembles a file header — an added
+line whose content starts with `++`, or a removed line whose content starts
+with `--` — MUST NOT overwrite the parsed path; the `diff --git` header
+remains the fallback for diffs without `---`/`+++` headers.
+
+#### Scenario: Added content `++ b/...` cannot re-label an auth edit as docs
+- **WHEN** a change to `src/pages/api/auth.ts` contains an added line whose content is `++ b/docs/notes.md` (rendered as `+++ b/docs/notes.md`)
+- **THEN** the classifier keeps the real path and still assigns High risk with the independent QA gate
+
+#### Scenario: Removed content `-- a/...` cannot re-label a deleted auth file
+- **WHEN** a deletion of `src/pages/api/auth.ts` contains a removed line whose content is `-- a/docs/notes.md` (rendered as `--- a/docs/notes.md`)
+- **THEN** the classifier keeps the deleted path and still assigns High risk with the independent QA gate
 
 ### Requirement: Deterministic rules are a floor for AI review
 Deterministic rules SHALL establish the minimum risk level. An AI or reviewer

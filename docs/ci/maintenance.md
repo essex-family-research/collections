@@ -1,6 +1,6 @@
 # Scheduled maintenance
 
-`nightly.yml` calls the reusable CI workflow, which forces the Full CI Suite rather than using adaptive PR gates. It runs on a bounded nightly schedule and supports manual dispatch. At present the Critical rollback-readiness gate is blocked without verified Cloudflare credentials and version history, so a nightly run cannot be reported as a successful full suite until this is activated.
+`nightly.yml` calls the reusable CI workflow, which forces the Full CI Suite rather than using adaptive PR gates. It runs on a bounded nightly schedule (cron `17 3 * * *`) and supports manual dispatch; the workflow file is on `main` but **no scheduled run has fired yet** (0 runs observed via the API on 2026-12-29). The Critical `rollback-readiness` gate is **no longer blocked**: it runs as a mechanism-level check in CI (declared Worker identity, runbook, decision guards, unit tests) and passed inside the full suite on PR #4's Critical CI run (2026-12-29, job `rollback-readiness` success); live-Worker verification inside it activates only when Cloudflare credentials are present, which never happens in PR workflows by design — so a nightly full-suite pass does not depend on Production credentials.
 
 The weekly maintenance checklist is:
 

@@ -1,20 +1,33 @@
 # Adaptive, risk-classified CI for Collections.
 #
 # Contract (docs/ci/ci-pipeline.md):
-#   - Runs on EVERY pull request to main (no path filters) plus manual dispatch
-#     and reusable-workflow calls (nightly Full CI).
+#   - Runs on EVERY pull request to main (no path filters), on submitted/
+#     dismissed pull_request_review events (so a QA approval — or its
+#     dismissal — re-runs the independent QA gate; `edited` was dropped: body
+#     edits must not re-trigger CI), plus manual dispatch and
+#     reusable-workflow calls (nightly Full CI).
 #   - `classify` recomputes risk + gate matrix from the actual git diff; labels
-#     or matrices supplied by the PR are ignored.
+#     or matrices supplied by the PR are ignored. pull_request_review events
+#     classify exactly like pull_request (adaptive diff, never --all-gates).
 #   - Each gate job runs only when the classifier marks its gate required.
 #   - `quality-gate` always runs and is the single fail-closed decision point.
-#   - No production credentials, no deploys, permissions: contents: read only,
-#     actions pinned to immutable commit SHAs, and only the pull_request /
-#     workflow_dispatch / workflow_call events (never the untrusted-target one).
+#   - No production credentials, no deploys, permissions: contents: read only
+#     (independent-qa additionally needs pull-requests: read to call the reviews
+#     API), actions pinned to immutable commit SHAs, and only the pull_request /
+#     pull_request_review / workflow_dispatch / workflow_call events (never the
+#     untrusted-target one).
+#   - Trigger note: a workflow run started with the workflow's GITHUB_TOKEN
+#     cannot trigger further workflow runs (except workflow_dispatch and
+#     repository_dispatch). A review submitted with a GitHub App token (e.g.
+#     the Claude GitHub App) DOES trigger workflows — that is what lets an
+#     App-submitted QA approval re-run this CI.
 name: CI
 
 on:
   pull_request:
     branches: [main]
+  pull_request_review:
+    types: [submitted, dismissed]
   workflow_dispatch:
   workflow_call:
 
@@ -29,6 +42,10 @@ jobs:
   classify:
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    # pull_request_review cannot be filtered by branches at the trigger level,
+    # so guard here: only PRs targeting main are classified (and every other
+    # job needs classify, so they skip with it).
+    if: github.event_name != 'pull_request_review' || github.event.pull_request.base.ref == 'main'
     outputs:
       risk_level: ${{ steps.risk.outputs.risk_level }}
       deterministic_level: ${{ steps.risk.outputs.deterministic_level }}
@@ -65,15 +82,16 @@ jobs:
           cache: npm
       - name: Classify risk
         id: risk
-        # pull_request runs classify the PR diff adaptively; every other event
-        # (manual dispatch, nightly workflow_call) forces the Full CI Suite.
+        # pull_request and pull_request_review runs classify the PR diff
+        # adaptively; every other event (manual dispatch, nightly
+        # workflow_call) forces the Full CI Suite.
         run: >
           node scripts/ci/classify-risk.mjs
           --base "${{ github.event.pull_request.base.sha || 'origin/main' }}"
           --head "${{ github.event.pull_request.head.sha || 'HEAD' }}"
           --out risk.json
           --github-output
-          ${{ github.event_name != 'pull_request' && '--all-gates' || '' }}
+          ${{ (github.event_name != 'pull_request' && github.event_name != 'pull_request_review') && '--all-gates' || '' }}
       - name: Upload classification artifact
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
@@ -414,6 +432,11 @@ jobs:
     timeout-minutes: 10
     needs: [classify]
     if: needs.classify.outputs.gate_independentQa == 'true'
+    # pull-requests: read is required to call /pulls/{n}/reviews so the gate
+    # can verify the authenticated APPROVED review on the exact head commit.
+    permissions:
+      contents: read
+      pull-requests: read
     steps:
       - name: Checkout
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
@@ -430,6 +453,7 @@ jobs:
           PR_BODY: ${{ github.event.pull_request.body }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           GITHUB_EVENT_NAME: ${{ github.event_name }}
+          GITHUB_TOKEN: ${{ github.token }}
         run: node scripts/ci/independent-qa.mjs
 
   rollback-readiness:
@@ -451,7 +475,7 @@ jobs:
       - name: Install (npm ci)
         run: npm ci
       - name: Rollback guard unit tests
-        run: node --test "tests/unit/rollback-engine.test.mjs"
+        run: node --test "tests/unit/rollback-engine.test.mjs" "tests/unit/rollback-execute.test.mjs" "tests/unit/rollback-readiness.test.mjs"
       - name: Rollback readiness report
         run: node scripts/ci/rollback.mjs --readiness
 
@@ -474,7 +498,10 @@ jobs:
       - security-review
       - independent-qa
       - rollback-readiness
-    if: always()
+    # always() keeps the gate fail-closed over skipped/cancelled dependencies;
+    # the second clause keeps it neutral (not failed) for review events on PRs
+    # that do not target main, which classify skips by design.
+    if: always() && (github.event_name != 'pull_request_review' || github.event.pull_request.base.ref == 'main')
     steps:
       - name: Checkout
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2

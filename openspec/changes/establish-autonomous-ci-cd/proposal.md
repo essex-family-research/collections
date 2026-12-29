@@ -39,13 +39,36 @@ security, and must fail closed when the scope of a change is unknown.
   compatibility checks.
 - Add a durable **task ledger** and operational documentation (architecture,
   rules, matrix, permissions, secrets, limitations, troubleshooting).
+- Harden autonomous merge and recovery: auto-merge **never merges
+  delivery-policy PRs** (`.github/**`, `scripts/ci/**`, deploy/config files —
+  even all-green, with fail-closed changed-file evidence), requires the
+  `TRUSTED_QA_REVIEWERS` allowlist for QA approvals (`michael-ai-agent[bot]`,
+  `Keepgoing-30`, `michael-ai-qa[bot]`; self-approval is unconditionally
+  blocked — the former interim `- QA-Session: independent` exception was
+  removed once the second QA identity was registered), and re-fetches all
+  evidence immediately before merging. Rollback `--execute` verifies its target in the
+  deployments evidence, supports a `rollback-test`-only test mode, and polls
+  `/api/health` after execution without ever looping a second rollback.
 - Add a **nightly Full CI** and a weekly maintenance review checklist.
-- Record known platform constraints as blockers: the GitHub organization is on
-  the Free plan with a private repository, so server-side branch protection,
-  rulesets, required status checks, and GitHub Auto-Merge are unavailable; no
-  Cloudflare credentials or Workers Builds connection exist in the repository
-  yet. The system must not claim those protections are active until they are
-  provisioned.
+- Record known platform constraints as blockers and verified live state: the
+  repository is now public with a `Protect Main Branch` ruleset enforcing PR
+  required, the `quality-gate` check, strict up-to-date, squash-only, linear
+  history, and no bypass; native GitHub Auto-Merge stays disabled
+  (`allow_auto_merge: false`) so automatic merge runs through a default-branch
+  `workflow_run` workflow (GitHub does not fire `check_suite` triggers for
+  check suites created by GitHub Actions, so `check_suite` could never fire
+  on our own CI); the Cloudflare Production Worker `collections` and the
+  Workers Builds connection now exist and every merge since PR #5 has
+  deployed and been verified live (health `commit=<merge SHA>` + homepage 200
+  for `2db939c`, `6507bb1`, `78f0fc6` on 2026-12-29), including a fully
+  automated QA-required auto-merge of PR #6 with no human merge click, but
+  `PRODUCTION_URL` is still unset (pending Michael — the App gets HTTP 403
+  `Resource not accessible by integration` on repository variables) so the
+  `production-verify` workflow fails closed on that variable alone, while
+  production `/api/health` now reports only the deployed hex SHA or `unknown`
+  (the earlier `commit:"main"` defect was diagnosed and the fail-closed fix
+  landed in PR #6 — see `docs/ci/cloudflare-deployment.md`). The system must
+  not claim blocked or unverified capabilities as active.
 
 ## Capabilities
 

@@ -47,6 +47,54 @@ Collections uses a risk-adaptive, self-healing delivery pipeline. Full details l
   admin bypass to skip checks.
 - Do not ask the owner to manually review, merge, or deploy ordinary changes that pass all
   required quality gates.
+- Auto-merge automation (`.github/workflows/auto-merge.yml` +
+  `scripts/ci/auto-merge.mjs`, triggered by `workflow_run` on a completed `CI`
+  run — GitHub does not fire `check_suite` triggers for suites created by
+  GitHub Actions, so `check_suite` could never fire on our own CI) is
+  fail-closed: the script first validates the triggering payload (run
+  conclusion `success`, event `pull_request`/`pull_request_review`, path
+  `.github/workflows/ci.yml`, `head_sha` present, `head_repository.id` equal
+  to `repository.id` — fork runs blocked), then external/fork PRs are NEVER
+  auto-merged; only PRs from `TRUSTED_AUTHORS` targeting `main`, non-draft,
+  with `mergeable_state=clean` and `mergeable` strictly `true` (null, false,
+  or absent block) and the trusted
+  `quality-gate` check-run successful on the exact head SHA may merge. PR,
+  check-runs, reviews, and changed files are re-fetched immediately before
+  the merge call; any drift (moved head, `mergeable` not `true`) skips. The
+  squash `commit_title`/`commit_message` are built only from the PR number
+  and head SHA (no author-controlled text or trailers); a failed post-merge
+  `production-verify` dispatch alerts and exits nonzero without unmerging.
+- **Critical delivery-policy PRs are NEVER auto-merged**, even when all
+  checks are green: any change touching `.github/**`, `scripts/ci/**`,
+  `openspec/config.yaml`, `cloudflare.config.ts/js/mjs`, `astro.config.mjs/ts`,
+  or `wrangler*.{toml,json,jsonc}` in any directory — including *renames* of those files, since
+  the changed-file evidence carries each file's `previous_filename`
+  (fail-closed if the changed-file list is unverifiable or exceeds 300 files)
+  must go through the owner-authorized manual merge with Critical review and
+  independent QA. The bootstrap PR #1 merge is that documented owner-authorized
+  exception, executed by the agent — not by the auto-merge workflow.
+- When the classifier requires independent QA, auto-merge additionally demands
+  an authenticated APPROVED review on that exact head SHA by a reviewer in
+  `TRUSTED_QA_REVIEWERS` (`michael-ai-agent[bot]`, `Keepgoing-30`,
+  `michael-ai-qa[bot]`) other than the author; dismissed or changes-requested
+  reviews revoke approval, approvals on older SHAs never count, and approvers
+  outside the allowlist never count even if named in the PR body.
+  **Self-approval is blocked unconditionally (author != reviewer, no
+  exception).** The former interim self-approval exception
+  (`- QA-Session: independent`) was removed once the second QA identity
+  `michael-ai-qa[bot]` (Michael-AI-QA GitHub App, app id 6445429, slug
+  `michael-ai-qa`, permissions contents:read/metadata:read/pull_requests:write,
+  installed on `collections` only) joined the allowlist, so bot-authored PRs
+  now get QA from a reviewer that is never their author. `michael-ai-agent[bot]`
+  remains trusted because the author != reviewer rule (plus GitHub's own
+  HTTP 422 "Can not approve your own pull request") means it can never approve
+  its own PRs — it only counts on PRs authored by others
+  (see `docs/ci/github-settings.md`).
+- CI also reruns on submitted/dismissed `pull_request_review` events so
+  an approval or dismissal re-evaluates the gate (`edited` was dropped: body
+  edits must not re-trigger CI); a review submitted with the
+  GitHub App token triggers workflows, while one submitted with a workflow's
+  `GITHUB_TOKEN` does not (except `workflow_dispatch`/`repository_dispatch`).
 - If CI fails, repair the root cause on the same Pull Request branch. Do not close and
   recreate the Pull Request. Hard limit: 5 self-healing rounds per task, then report a block.
 - Never delete tests or assertions, disable workflows, weaken security, lower the risk
@@ -85,3 +133,10 @@ Collections uses a risk-adaptive, self-healing delivery pipeline. Full details l
 - Rollback uses `scripts/ci/rollback.mjs` only when its safety guards pass. Never roll back
   for a transient error, over a newer successful deployment, or over an incompatible
   database schema. Application rollback is separate from database/content recovery.
+  `--execute` additionally requires verified target evidence (stable version present in
+  the deployments list, active deployment = failed ref) and, after a successful POST with
+  `PRODUCTION_URL` set, a passing bounded `/api/health` commit check — verification failure
+  exits 1 and must NEVER be retried by running rollback again (loop guard). Testing the
+  `--execute` path against a non-production Worker requires `ROLLBACK_TEST_MODE=true` and a
+  worker name containing `rollback-test`; never point `--execute` at `collections` without an
+  owner-approved incident. Never run `--execute` from an agent proactively — dry-run only.

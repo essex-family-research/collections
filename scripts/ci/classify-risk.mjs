@@ -100,19 +100,48 @@ export function parseUnifiedDiff(diffText) {
     if (/^new file mode /m.test(block)) status = "A";
     else if (/^deleted file mode /m.test(block)) status = "D";
     else if (/^rename from /m.test(block)) status = "R";
+    else if (/^copy from /m.test(block)) status = "C";
 
     // Path: prefer `+++ b/<path>`, fall back to `--- a/<path>` for deletions,
     // then the `diff --git a/x b/y` header (binary diffs have no ---/+++ lines
     // and must not be dropped — fail-closed classification requires them).
+    //
+    // `---`/`+++` are file headers ONLY before the first `@@` hunk. After the
+    // hunk opens, every line is content carrying a +/- prefix: an added line
+    // whose content is `++ b/docs/notes.md` renders as `+++ b/docs/notes.md`
+    // and a removed line whose content is `-- a/docs/notes.md` renders as
+    // `--- a/docs/notes.md`. Scanning those would let diff content overwrite
+    // the real path (path spoofing: an auth-file edit re-labelled as a docs
+    // edit would drop the classification below High). Headers after the first
+    // `@@` are therefore ignored entirely; the `diff --git` header below is
+    // the always-present fallback.
+    const firstHunk = lines.findIndex((line) => line.startsWith("@@"));
+    const headerLines = firstHunk === -1 ? lines : lines.slice(0, firstHunk);
     let filePath = null;
     let oldPath = null;
-    for (const line of lines) {
+    for (const line of headerLines) {
       if (line.startsWith("+++ ")) {
         const p = line.slice(4).trim();
         if (p !== "/dev/null") filePath = stripQuotes(p.replace(/^b\//, ""));
       } else if (line.startsWith("--- ")) {
         const p = line.slice(4).trim();
         if (p !== "/dev/null") oldPath = stripQuotes(p.replace(/^a\//, ""));
+      }
+    }
+    // Renames/copies also carry `rename from/to` / `copy from/to` headers; a
+    // pure (content-identical) rename has no ---/+++ lines at all, so fall
+    // back to them to recover both paths. The old path MUST be classified
+    // too — renaming a Critical file away is still a Critical change.
+    if (oldPath === null) {
+      const from = /^rename from (.+)$/m.exec(block) ?? /^copy from (.+)$/m.exec(block);
+      if (from) oldPath = stripQuotes(from[1].trim());
+    }
+    if (filePath === null && (status === "R" || status === "C")) {
+      const to = /^rename to (.+)$/m.exec(block) ?? /^copy to (.+)$/m.exec(block);
+      if (to) filePath = stripQuotes(to[1].trim());
+      else {
+        const m = /^diff --git a\/(.+) b\/(.+)$/.exec(lines[0] ?? "");
+        if (m) filePath = stripQuotes(m[2]);
       }
     }
     filePath = filePath ?? oldPath;
@@ -140,6 +169,13 @@ export function parseUnifiedDiff(diffText) {
     }
 
     files.push({ path: filePath, status, added, removed });
+    // A rename/copy changes BOTH paths: routing the old path through
+    // classification prevents the rename-away bypass (e.g. moving
+    // `.github/workflows/ci.yml` or `cloudflare.config.ts` to a docs path
+    // must still classify Critical + independentQa).
+    if ((status === "R" || status === "C") && oldPath && oldPath !== filePath) {
+      files.push({ path: oldPath, status, added: [], removed: [] });
+    }
   }
   return files;
 }
