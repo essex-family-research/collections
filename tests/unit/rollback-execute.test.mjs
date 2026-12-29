@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  parseDeploymentsList,
   evaluateDeploymentsEvidence,
   evaluateRollbackTarget,
   evaluateExecuteRequest,
@@ -84,6 +85,115 @@ test("deployments evidence fails closed when the failed ref is not found", () =>
 test("deployments evidence fails closed without a failed ref", () => {
   const evidence = evaluateDeploymentsEvidence([{ id: "dep-1" }], { failedRef: null });
   assert.equal(evidence.verified, false);
+});
+
+// --- Live-verified Cloudflare API shapes -------------------------------------
+// Exact response shapes captured from a live safe read of a since-deleted
+// test Worker (shape only — a successful live --execute is pending retest):
+//   deployments: {success: true, result: {deployments: [{id, versions:
+//     [{version_id, percentage}]}]}}  — newest first
+//   versions:    {success: true, result: {items: [{id, annotations:
+//     {"workers/tag": "v1"}}]}}
+
+const LIVE_FAILED_VERSION = "live-version-v2-failed";
+const LIVE_STABLE_VERSION = "live-version-v1-stable";
+
+const LIVE_DEPLOYMENTS_BODY = {
+  success: true,
+  result: {
+    deployments: [
+      {
+        id: "deployment-v2",
+        versions: [{ version_id: LIVE_FAILED_VERSION, percentage: 100 }],
+      },
+      {
+        id: "deployment-v1",
+        versions: [{ version_id: LIVE_STABLE_VERSION, percentage: 100 }],
+      },
+    ],
+  },
+};
+
+const LIVE_VERSIONS_BODY = {
+  success: true,
+  result: {
+    items: [{ id: LIVE_STABLE_VERSION, annotations: { "workers/tag": "v1" } }],
+  },
+};
+
+test("parseDeploymentsList handles the live-verified deployments shape", () => {
+  const list = parseDeploymentsList(LIVE_DEPLOYMENTS_BODY);
+  assert.ok(Array.isArray(list));
+  assert.equal(list.length, 2);
+  assert.equal(list[0].versions[0].version_id, LIVE_FAILED_VERSION);
+  assert.equal(list[1].versions[0].version_id, LIVE_STABLE_VERSION);
+  // A bare result array (design-notes shape) is still accepted.
+  assert.deepEqual(parseDeploymentsList({ success: true, result: [1, 2] }), [1, 2]);
+});
+
+test("parseDeploymentsList fails closed on anything outside the verified shape", () => {
+  const rejected = [
+    null,
+    undefined,
+    "nope",
+    [],
+    {},
+    { success: true },
+    { success: true, result: null },
+    { success: true, result: "nope" },
+    LIVE_VERSIONS_BODY, // versions-list shape is NOT deployments evidence
+    { result: { deployments: "nope" } },
+  ];
+  for (const body of rejected) {
+    assert.equal(
+      parseDeploymentsList(body),
+      null,
+      `body ${JSON.stringify(body)} must not parse`,
+    );
+  }
+});
+
+test("deployments evidence with the live shape: failed active + older stable verifies", () => {
+  const list = parseDeploymentsList(LIVE_DEPLOYMENTS_BODY);
+  const evidence = evaluateDeploymentsEvidence(list, { failedRef: LIVE_FAILED_VERSION });
+  assert.equal(evidence.verified, true);
+  assert.equal(evidence.newer, false);
+  const target = evaluateRollbackTarget(list, {
+    failedRef: LIVE_FAILED_VERSION,
+    stableVersionId: LIVE_STABLE_VERSION,
+  });
+  assert.equal(target.verified, true);
+});
+
+test("deployments evidence with the live shape: a deployment newer than the failed ref blocks", () => {
+  const list = [
+    {
+      id: "deployment-v3",
+      versions: [{ version_id: "live-version-v3-newer", percentage: 100 }],
+    },
+    ...LIVE_DEPLOYMENTS_BODY.result.deployments,
+  ];
+  const evidence = evaluateDeploymentsEvidence(list, { failedRef: LIVE_FAILED_VERSION });
+  assert.equal(evidence.verified, true);
+  assert.equal(evidence.newer, true);
+  assert.match(evidence.why, /newer/);
+  const target = evaluateRollbackTarget(list, {
+    failedRef: LIVE_FAILED_VERSION,
+    stableVersionId: LIVE_STABLE_VERSION,
+  });
+  assert.equal(target.verified, false);
+});
+
+test("deployments evidence fails closed on malformed entries", () => {
+  for (const list of [
+    [null, { id: "dep-1", versions: [{ version_id: FAILED }] }],
+    ["junk"],
+    [[{ version_id: FAILED }]],
+  ]) {
+    const evidence = evaluateDeploymentsEvidence(list, { failedRef: FAILED });
+    assert.equal(evidence.verified, false, `list ${JSON.stringify(list)} must not verify`);
+    assert.equal(evidence.newer, true);
+  }
 });
 
 test("execute request blocked without credentials", () => {
@@ -455,6 +565,113 @@ test("executeRollback posts a 100% rollback only when everything verifies", asyn
   assert.equal(report.ok, true);
   // PRODUCTION_URL unset → verification reported as skipped/unverified.
   assert.equal(report.verification.verified, null);
+});
+
+test("executeRollback parses the live deployments shape: failed active + older stable rolls back", async () => {
+  const lines = [];
+  const calls = [];
+  const code = await executeRollback({
+    env: READY_ENV,
+    args: {
+      failedDeployment: LIVE_FAILED_VERSION,
+      stableVersion: LIVE_STABLE_VERSION,
+      stableSha: "live-stable-sha",
+    },
+    fetchFn: async (url, options = {}) => {
+      calls.push({ url, method: options.method ?? "GET", body: options.body });
+      if ((options.method ?? "GET") === "GET") {
+        return { ok: true, status: 200, json: async () => LIVE_DEPLOYMENTS_BODY };
+      }
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ success: true, result: { id: "deployment-rollback" } }),
+      };
+    },
+    stdout: (line) => lines.push(line),
+  });
+  assert.equal(code, 0);
+  assert.equal(calls.length, 2);
+  assert.equal(calls[0].method, "GET");
+  const post = calls[1];
+  assert.equal(post.method, "POST");
+  assert.deepEqual(JSON.parse(post.body), {
+    strategy: "percentage",
+    versions: [{ version_id: LIVE_STABLE_VERSION, percentage: 100 }],
+    annotations: { "workers/triggered_by": "rollback" },
+  });
+  const report = JSON.parse(lines.join("\n"));
+  assert.equal(report.executed, true);
+  assert.equal(report.ok, true);
+  assert.equal(report.evidence.verified, true);
+  assert.equal(report.evidence.newer, false);
+  assert.equal(report.target.verified, true);
+});
+
+test("executeRollback fails closed on the versions-list shape (never as deployments evidence)", async () => {
+  const lines = [];
+  const calls = [];
+  const code = await executeRollback({
+    env: READY_ENV,
+    args: {
+      failedDeployment: LIVE_FAILED_VERSION,
+      stableVersion: LIVE_STABLE_VERSION,
+      stableSha: "live-stable-sha",
+    },
+    fetchFn: async (url, options = {}) => {
+      calls.push({ url, method: options.method ?? "GET" });
+      if ((options.method ?? "GET") !== "GET") throw new Error("must not POST");
+      return { ok: true, status: 200, json: async () => LIVE_VERSIONS_BODY };
+    },
+    stdout: (line) => lines.push(line),
+  });
+  assert.equal(code, 2);
+  assert.equal(calls.length, 1, "only the read-only list call should happen");
+  const report = JSON.parse(lines.join("\n"));
+  assert.equal(report.executed, false);
+  assert.match(report.why, /shape not recognized/);
+});
+
+test("executeRollback never posts when a newer deployment is found in the live shape", async () => {
+  const lines = [];
+  const calls = [];
+  const code = await executeRollback({
+    env: READY_ENV,
+    args: {
+      failedDeployment: LIVE_FAILED_VERSION,
+      stableVersion: LIVE_STABLE_VERSION,
+      stableSha: "live-stable-sha",
+    },
+    fetchFn: async (url, options = {}) => {
+      calls.push({ url, method: options.method ?? "GET" });
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          success: true,
+          result: {
+            deployments: [
+              {
+                id: "deployment-v3",
+                versions: [{ version_id: "live-version-v3-newer", percentage: 100 }],
+              },
+              ...LIVE_DEPLOYMENTS_BODY.result.deployments,
+            ],
+          },
+        }),
+      };
+    },
+    stdout: (line) => lines.push(line),
+  });
+  assert.equal(code, 2);
+  assert.equal(calls.length, 1, "only the read-only list call should happen");
+  assert.equal(calls[0].method, "GET");
+  const report = JSON.parse(lines.join("\n"));
+  assert.equal(report.executed, false);
+  assert.ok(
+    report.reasons.some((r) => r.guard === "newer-successful-deployment"),
+    "a deployment newer than the failed ref must block",
+  );
 });
 
 // --- Post-rollback health verification ---------------------------------------

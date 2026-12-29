@@ -18,7 +18,7 @@
     "scripts/ci/policy-integrity.mjs": "8e65d05f47e50b4c7efba16aabc26f0715277f223fe2070e4f326e0146281048",
     "scripts/ci/risk-engine.mjs": "db69ed3963f3673ef44feee3829f108276d9c6990712a2dbe52cca532113376d",
     "scripts/ci/rollback-engine.mjs": "77e141437fd16c82e53450f5976f09035b00e34eb125c8bcfa38bc33b851fa28",
-    "scripts/ci/rollback.mjs": "c60d56af6b4abe50ae8cd33cf859306594f56518135097bdc86f51b1b56a7548",
+    "scripts/ci/rollback.mjs": "8f0036446287135a9eac1f1e694bd452d7d6d23e503d085af156089c59366eb4",
     "scripts/ci/security-scan.mjs": "30820a0bffe738570198d58d7893affa3644e09f6026e56cdbce37728c29cc37",
     "scripts/ci/task-ledger.mjs": "da2ee3fb87e13e4a38cd5eb49085d368980aa04361ef57632bc455883d26a1f3",
     "scripts/ci/verify-production.mjs": "e4ed2ededce97a294def19d9f08181bf6ac11a26a009d8f2cf3ec5cbaca5d180",

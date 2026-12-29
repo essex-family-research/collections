@@ -43,12 +43,16 @@
  * rollback (loop guard). With PRODUCTION_URL unset the result is reported as
  * unverified.
  *
- * UNVERIFIED: the Cloudflare deployments API request/response shape below is
- * derived from the design notes (`cf workers deployments list/create`), not
- * from a live API read. The default invocation therefore stays --dry-run;
- * --execute fails closed on any unexpected response shape. Never run
- * --execute from PR CI (no production credentials there) and never from an
- * agent without an owner-approved incident.
+ * LIVE-VERIFIED SHAPE (shape only): the Cloudflare deployments list response
+ * used below was captured from a live safe read of a since-deleted test
+ * Worker — GET .../deployments returns {success: true, result: {deployments:
+ * [{id, versions: [{version_id, percentage}]}]}} newest-first, and the
+ * versions list returns {result: {items: [{id, annotations: {"workers/tag":
+ * "v1"}}]}}. A successful live --execute has NOT yet been observed (pending
+ * coordinator retest), so the default invocation stays --dry-run and
+ * --execute still fails closed on any response shape outside the verified
+ * contract. Never run --execute from PR CI (no production credentials there)
+ * and never from an agent without an owner-approved incident.
  */
 import process from "node:process";
 import { existsSync, readFileSync } from "node:fs";
@@ -80,8 +84,9 @@ cloudflare.config.ts is only allowed with ROLLBACK_TEST_MODE=true and a
 worker name containing "rollback-test" (non-production test only). After a
 successful POST, PRODUCTION_URL (when set) is polled until /api/health
 reports the stable commit; verification failure exits 1 and never re-runs
-the rollback. The Cloudflare deployments API shape used by --execute is
-UNVERIFIED against live Cloudflare; unexpected responses fail closed.`);
+the rollback. The Cloudflare deployments list shape used by --execute is
+live-verified (shape only; a successful live --execute is pending retest);
+unexpected responses fail closed.`);
 }
 
 export function declaredWorkerName(root = REPO_ROOT) {
@@ -218,14 +223,45 @@ function deploymentHasRef(deployment, ref) {
 }
 
 /**
- * Ordering evidence from the deployments list (UNVERIFIED API shape).
+ * Extract the deployments list from a GET .../deployments response body.
  *
- * Assumes GET /accounts/{id}/workers/scripts/{name}/deployments returns
- * {result: [...]} newest-first, each entry carrying `id` and/or
- * `versions[].version_id` (and optionally `created_on`). Anything it cannot
- * verify is reported as unverifiable → callers fail closed.
+ * Live-verified shape (safe read of a since-deleted test Worker):
+ *   {success: true, result: {deployments: [{id, versions: [{version_id,
+ *   percentage}]}]}}  — newest first.
+ * A bare `result: [...]` array is also accepted (shape seen in design notes).
+ * Anything else — including the versions-list shape
+ * ({result: {items: [...]}}) and the raw envelope — returns null so callers
+ * fail closed. Never returns the envelope itself as if it were the list.
  *
- * @param {unknown} deployments raw list (result array)
+ * @param {unknown} body parsed response body
+ * @returns {Array<unknown>|null} deployments list, or null when unrecognized
+ */
+export function parseDeploymentsList(body) {
+  if (!body || typeof body !== "object" || Array.isArray(body)) return null;
+  const result = body.result;
+  if (Array.isArray(result)) return result;
+  if (
+    result !== null &&
+    typeof result === "object" &&
+    !Array.isArray(result) &&
+    Array.isArray(result.deployments)
+  ) {
+    return result.deployments;
+  }
+  return null;
+}
+
+/**
+ * Ordering evidence from the deployments list (live-verified shape:
+ * newest-first entries of {id, versions: [{version_id, percentage}]}).
+ *
+ * Entries newer than the failed ref (i.e. before it in the newest-first
+ * list) block; a failed ref that is still active with only older stable
+ * deployments below it verifies. Anything it cannot verify — missing list,
+ * malformed entries, failed ref absent — is reported as unverifiable →
+ * callers fail closed.
+ *
+ * @param {unknown} deployments raw list (deployments array)
  * @param {{failedRef: string|null}} input
  * @returns {{verified: boolean, newer: boolean, why: string}}
  */
@@ -244,6 +280,18 @@ export function evaluateDeploymentsEvidence(deployments, { failedRef } = {}) {
       why: "deployments list unavailable — cannot verify the absence of a newer successful deployment",
     };
   }
+  if (
+    deployments.some(
+      (entry) =>
+        entry === null || typeof entry !== "object" || Array.isArray(entry),
+    )
+  ) {
+    return {
+      verified: false,
+      newer: true,
+      why: "deployments list entries are malformed — cannot verify ordering (fail closed)",
+    };
+  }
   const index = deployments.findIndex((deployment) =>
     deploymentHasRef(deployment, failedRef),
   );
@@ -254,8 +302,10 @@ export function evaluateDeploymentsEvidence(deployments, { failedRef } = {}) {
       why: `failed deployment/version "${failedRef}" not found in the deployments list — cannot verify ordering`,
     };
   }
-  // Entries before the failed one are newer (newest-first). Any newer
-  // deployment is treated as a newer successful deployment — fail closed.
+  // Entries before the failed one are newer (newest-first). Any deployment
+  // newer than the failed ref blocks — a newer deployment must not be
+  // overwritten. The failed ref active (index 0) with older stable
+  // deployments below it does NOT block.
   const newerCount = index;
   if (newerCount > 0) {
     return {
@@ -272,14 +322,15 @@ export function evaluateDeploymentsEvidence(deployments, { failedRef } = {}) {
 }
 
 /**
- * Rollback-target evidence, verified before any POST (UNVERIFIED API shape).
+ * Rollback-target evidence, verified before any POST (live-verified shape:
+ * newest-first {id, versions: [{version_id, percentage}]} entries).
  *
  * Two facts must hold in the deployments/versions evidence:
  *  1. the current active (newest, index 0) deployment corresponds to the
  *     failed ref — i.e. nothing newer is live;
  *  2. the stable target version id actually exists in the evidence.
  *
- * @param {unknown} deployments raw list (result array)
+ * @param {unknown} deployments raw list (deployments array)
  * @param {{failedRef: string|null, stableVersionId: string|null}} input
  * @returns {{verified: boolean, why: string}}
  */
@@ -646,14 +697,22 @@ export async function executeRollback({
       );
     }
     const body = await response.json();
-    // UNVERIFIED response shape: expect {success, result: [...]}.
+    // Live-verified response shape: {success, result: {deployments: [...]}}.
     if (body && body.success === false) {
       return blockExecute(
         stdout,
         `deployments list returned success=false: ${JSON.stringify(body.errors ?? []).slice(0, 300)}`,
       );
     }
-    deployments = Array.isArray(body?.result) ? body.result : body;
+    deployments = parseDeploymentsList(body);
+    if (!deployments) {
+      // Fail closed: never fall back to treating the envelope (or any other
+      // unrecognized body, e.g. the versions-list shape) as the list itself.
+      return blockExecute(
+        stdout,
+        `deployments list response shape not recognized — expected {success: true, result: {deployments: [...]}} (live-verified shape); failing closed on body: ${JSON.stringify(body)?.slice(0, 300) ?? String(body)}`,
+      );
+    }
   } catch (error) {
     return blockExecute(stdout, `deployments list request failed: ${error.message}`);
   }
