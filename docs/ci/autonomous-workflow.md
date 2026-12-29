@@ -42,10 +42,13 @@ The chain in detail:
    `commit_message` are built only from the PR number and head SHA — no
    author-controlled text or trailers reach the merge commit. External/fork
    PRs never auto-merge.
-4. After merge, Cloudflare Workers Builds deploys `main` (once the one-time
-   owner setup in [cloudflare-deployment](cloudflare-deployment.md) is done)
-   and `production-verify` checks `/api/health` (commit identity) plus a
-   homepage smoke check with bounded retries.
+4. After merge, Cloudflare Workers Builds deploys `main` (active: connection
+   verified and first production deploy succeeded — see
+   [cloudflare-deployment](cloudflare-deployment.md)) and `production-verify`
+   checks `/api/health` (commit identity) plus a homepage smoke check with
+   bounded retries; live verification activates once the owner sets
+   `PRODUCTION_URL`, and the current `commit:"main"` health mismatch must be
+   fixed first or the check fails closed.
 5. Recovery uses the guarded rollback path: `--dry-run` plans, `--execute`
    mutates only with credentials, explicit inputs, verified deployments
    ordering, and passing decision-engine guards.
@@ -74,6 +77,6 @@ unavailable infrastructure as success.
 | Review-triggered CI rerun (`pull_request_review`) | **implemented** | `ci.yml` trigger + classify/quality-gate guards — verified by YAML parse and unit tests, **not** yet observed on a live review event |
 | `workflow_run` auto-merge (`auto-merge.yml` on completed `CI` runs + `auto-merge.mjs`; `check_suite` unusable — GitHub suppresses it for GitHub-Actions-created suites) incl. trigger-payload validation (conclusion/event/path/head_sha/head-repo id — fork runs blocked), head-SHA PR resolution when `workflow_run.pull_requests` is empty, delivery-policy block (incl. rename-away `previous_filename` evidence and nested `wrangler*` paths), QA allowlist, cross-reviewer `CHANGES_REQUESTED` blocking, all-page review reads, `mergeable===true` guard, quality-gate workflow-path provenance, explicit non-author-controlled squash message, dispatch-failure exit-nonzero alert, evidence helpers | **implemented & unit-verified; live-unverified** | `tests/unit/auto-merge.test.mjs` covers the pure `evaluateAutoMerge` guards (incl. `qa-changes-requested` from any reviewer, nested-wrangler delivery-policy paths, and `quality-gate-wrong-workflow` provenance), the pure `evaluateWorkflowRunTrigger` payload validation (fork/wrong-event/wrong-path/wrong-conclusion/missing-sha/missing-payload all block), `squashCommitMessage` (PR number + head SHA only), `workflowRunIdFromDetailsUrl`, `candidatePrNumbers` (empty `pull_requests` → head-SHA fallback), `fetchPullRequestFiles` (pagination, previous_filename, >300 fail-closed), `gatherEvidence` (head-moved, fetch failure, review pagination, gate-provenance resolution + fail-closed unreadable run), the production-verify dispatch payload, AND an end-to-end `main()` flow with injected fetch + temp event payload (empty-`pull_requests` resolution → squash merge with explicit title/message → dispatch; dispatch failure → exit 1 with the merge standing; fork/wrong-path/wrong-event payloads rejected before any API call; `--pr` override keeps all guards). A LIVE merge is **not** covered — the workflow activates only after it lands on `main`, and no live merge has been observed yet. Check-run attachment empirically verified (PR #1 head `a1e1fc2`, 32 check-runs incl `quality-gate`) |
 | Rollback `--execute` guards (ordering + target evidence + test-mode guard + declared-identity fail-closed + post-rollback health poll) | **implemented & unit-verified; live-unverified** | `tests/unit/rollback-execute.test.mjs` (`worker-identity-undeclared` blocks when no Worker identity is declared); Cloudflare deployments API shape is documented as unverified, default stays `--dry-run` |
-| Production deployment (Workers Builds) | **blocked (owner setup)** | Worker `collections` missing; Builds API 403 — see [cloudflare-deployment](cloudflare-deployment.md) |
-| `PRODUCTION_URL` + live verification | **blocked (owner setup)** | `production-verify` fails closed with an explicit blocker until the variable and Worker exist |
+| Production deployment (Workers Builds) | **implemented; first production deploy verified live** | Worker `collections` connected to `essex-family-research/collections`, production branch `main`, first deploy version `dd27b417-d0b1-44d0-b22b-33dce9c1934e`; `/api/health` 200 + homepage 200 (coordinator-verified 2026-12-29). Preview/non-production branch builds OFF per Michael's dashboard confirmation — **not team-verified** (Builds API 403, needs `workers-ci.read`). Known issue: health `commit` reports `"main"` instead of the deployed SHA — diagnosed in [cloudflare-deployment](cloudflare-deployment.md), fix planned, not yet implemented |
+| `PRODUCTION_URL` + live verification | **blocked (owner setup — variable pending Michael)** | `production-verify` (workflow id `472631536`) is active but fails closed with an explicit blocker until the owner sets `PRODUCTION_URL` (App cannot: HTTP 403 `actions:read`); once set, it would also fail closed on the `commit:"main"` mismatch until the health fix lands |
 | Native GitHub auto-merge | **unavailable (owner toggle)** | `allow_auto_merge=false`; see [github-settings](github-settings.md) |

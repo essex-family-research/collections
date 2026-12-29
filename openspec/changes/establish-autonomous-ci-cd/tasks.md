@@ -76,7 +76,7 @@
 - [x] 11.4 Extend `scripts/ci/rollback.mjs` with a guarded `--execute` path (credentials + explicit inputs + verified deployments-list ordering + decision-engine guards; dry-run default; deployments API shape marked UNVERIFIED) and unit tests for the new pure functions; verify `--readiness`, `--dry-run`, and `--help` still behave as documented
 - [x] 11.5 Update `docs/ci/github-settings.md`, `docs/ci/cloudflare-deployment.md`, `docs/ci/autonomous-workflow.md`, `docs/ci/overview.md`, `docs/ci/ci-pipeline.md`, `AGENTS.md`, and this change's proposal/design/specs with verified live state and the new chain
 - [ ] 11.6 Observe one live `workflow_run` auto-merge and one live review-triggered CI rerun after this change merges to `main` (both workflows activate only from the default branch)
-- [ ] 11.7 Owner one-time setup remains blocked: Production Worker `collections` + Cloudflare Workers Builds connection + `PRODUCTION_URL` (native auto-merge toggle optional and not requested)
+- [ ] 11.7 Owner one-time setup: Production Worker `collections` + Cloudflare Workers Builds connection — **done** (first production deploy verified live 2026-12-29: version `dd27b417-d0b1-44d0-b22b-33dce9c1934e`, `/api/health` + homepage 200; preview/non-production branch builds OFF per Michael's dashboard confirmation, not team-verified). **Remaining:** `PRODUCTION_URL` repository variable pending Michael (App gets HTTP 403 `actions:read`); native auto-merge toggle optional and not requested. See section 16 for the health `commit:"main"` follow-up
 
 ## 12. Round-2 hardening (cross-review fixes)
 
@@ -229,6 +229,40 @@ yet been observed live (the workflow activates only after it lands on
   provenance, and the end-to-end `main()` flow are now unit-verified with
   injected fetch; a LIVE merge and a live review-triggered rerun remain
   unobserved); policy manifest regenerated.
+
+## 16. Production deploy status + health commit diagnosis (follow-up round, docs only)
+
+- [x] 16.1 Status corrected across `docs/ci/*` and this change: Workers
+  Builds connected and first production deploy **verified live** (version
+  `dd27b417-d0b1-44d0-b22b-33dce9c1934e`, `/api/health` + homepage 200,
+  coordinator-verified 2026-12-29); previous "Worker missing / Builds 403 /
+  deployment blocked on dashboard" statements replaced. Preview/non-production
+  branch builds recorded as OFF **per Michael's dashboard confirmation, not
+  team-verified** (Builds API still 403 without `workers-ci.read`). No health
+  or code behavior changed in this round.
+- [x] 16.2 Health `commit:"main"` root cause diagnosed with local
+  reproduction: `src/pages/api/health.ts:10` inlines
+  `import.meta.env.PUBLIC_COMMIT_SHA` at build time (no runtime env read; no
+  `"main"` fallback exists anywhere in the repo — verified by building with
+  the value set/unset/empty: literal sha / `"unknown"` / `""`). Production's
+  `"main"` therefore came from the build-container value of
+  `PUBLIC_COMMIT_SHA` (either `$WORKERS_CI_COMMIT_SHA` expanding to `main` or
+  dashboard command/variable drift from the documented
+  `PUBLIC_COMMIT_SHA=$WORKERS_CI_COMMIT_SHA npm run build`); **which one is
+  unverified** — Builds API 403, owner must read Worker → Settings → Build.
+  Full write-up: `docs/ci/cloudflare-deployment.md` "Known issue" section.
+- [x] 16.3 `production-verify` commit-mismatch verdict recorded: it **would
+  fail closed** (`.github/workflows/production-verify.yml:42` passes
+  `EXPECTED_COMMIT_SHA`; `scripts/ci/verify-production.mjs:52` reports
+  `commit mismatch: expected <sha>, got main` → exit 1), as would the
+  post-`--execute` rollback health poll (same `validateHealth`). Recommended
+  order: health fix first, then `PRODUCTION_URL`.
+- [ ] 16.4 Follow-up QA-required PR (NOT this Critical PR): implement the
+  planned health fix — pure commit-resolution helper (hex SHA only, else
+  `unknown`), CI build guard `scripts/ci/assert-commit-sha.mjs`, unit tests,
+  then verify `production-verify` reports the pushed main SHA after deploy.
+- [ ] 16.5 Owner: set `PRODUCTION_URL` (pending Michael) and confirm the
+  effective Workers Builds command/variables (closes 16.2).
 
 ## Workflow follow-up
 

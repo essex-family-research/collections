@@ -117,10 +117,13 @@ implemented and unit-verified (`tests/unit/independent-qa.test.mjs`,
 `tests/unit/auto-merge.test.mjs`). A **live** `michael-ai-qa[bot]` approval
 satisfying the gate/auto-merge on a real PR is **not yet verified** — that is
 observed when the next QA-required PR is reviewed by the bot. Independent of
-this, **production deployment remains blocked** (Workers Builds owner setup on
-the Michael dashboard; `production-verify` fails closed without
-`PRODUCTION_URL`) — see [cloudflare-deployment](cloudflare-deployment.md) and
-[autonomous-workflow](autonomous-workflow.md).
+this, **production deployment is active** (Workers Builds connected; first
+production deploy verified live, version `dd27b417-d0b1-44d0-b22b-33dce9c1934e` —
+see [cloudflare-deployment](cloudflare-deployment.md)); the remaining owner
+step is setting `PRODUCTION_URL` (App gets HTTP 403 `actions:read`), until
+which `production-verify` fails closed with its explicit blocker — and after
+which it would still fail closed on the current `commit:"main"` health
+mismatch until that fix lands — see [autonomous-workflow](autonomous-workflow.md).
 
 ## Freshness of merge evidence
 

@@ -174,15 +174,24 @@ independent QA.
   Production credentials.
 - Build command: `PUBLIC_COMMIT_SHA=$WORKERS_CI_COMMIT_SHA npm run build`
   (Workers Builds injects `WORKERS_CI_COMMIT_SHA`); this produces
-  `.cloudflare/output/v1`.
+  `.cloudflare/output/v1`. **Observed deviation (2026-12-29):** the first
+  production deploy's `/api/health` reported `commit:"main"`, so the build
+  container's `PUBLIC_COMMIT_SHA` was `main`, not the injected SHA — either
+  `$WORKERS_CI_COMMIT_SHA` expanded to `main` in that build or the
+  dashboard's effective command/variables drift from this design; unverified
+  while the Builds API returns 403 (owner must confirm in Worker → Settings
+  → Build). Diagnosis + planned fix: `docs/ci/cloudflare-deployment.md`.
 - Deploy command: `npx cf deploy --prebuilt --tag "$WORKERS_CI_COMMIT_SHA"`.
 - Provisioning is a separate, explicit command documented in
   `docs/ci/cloudflare-deployment.md`, implemented by
   `scripts/ci/configure-cloudflare-builds.mjs` (`--dry-run` first). It requires
-  a Cloudflare API token and the GitHub repository connection; neither exists
-  today, so activation is **Blocked** until the owner provides credentials and
-  confirms the Worker/domain. The script refuses to overwrite an unrelated
-  active Worker and never creates paid resources.
+  a Cloudflare API token and the GitHub repository connection. **Status
+  (2026-12-29):** the Worker `collections` and the GitHub repository
+  connection exist — first production deploy verified live (version
+  `dd27b417-d0b1-44d0-b22b-33dce9c1934e`); `PRODUCTION_URL` remains unset
+  (pending Michael) so live verification is not yet active. The script
+  refuses to overwrite an unrelated active Worker and never creates paid
+  resources.
 - No Preview Worker is created by default. Previews use Workers Builds preview
   capabilities only when a High/Critical change needs Cloudflare runtime
   testing; they must not have Production routes/domains/credentials.
