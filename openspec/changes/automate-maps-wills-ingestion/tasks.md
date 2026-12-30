@@ -1,57 +1,64 @@
 # Tasks
 
-Execution rule: group 1 freezes shared contracts. Lanes A-D can then work concurrently in disjoint paths; integrator alone changes shared contracts and cross-lane wiring. Reconcile the in-progress Wills importer first. Platform private upload/auth work is an external dependency in its owning repository, never an edit from Collections.
+## Điều kiện chạy và ranh giới
+F0 là **một task contract freeze**; cả hai repo chỉ bắt đầu code sau khi collections và studio ký **cùng commit** contract v1, hoàn thành fixtures và Michael duyệt freeze. Mọi task đọc `proposal.md`, `design.md`, spec capability liên quan, AGENTS.md và contract đã ký; các đường dẫn ngoài cột sở hữu chỉ để đọc. Không sửa mockup, Admin UI hoặc repo platform từ collections; không sửa production Neon, CI policy, hay schema/fixture contract đã đóng băng. Mọi PR dùng DB dev/preview thật, nộp kết quả test, risk classification từ diff thực và link PR; task UI nộp ảnh desktop/tablet/mobile. Một file chỉ có một owner tại một thời điểm. Model nhỏ là MiMo Flash hoặc DeepSeek Flash; QA dùng model khác tác giả code. Gate CI theo actual diff, không báo skip là pass.
 
-## External prerequisites (blockers, not Collections task progress)
+## Làn và đợt
+| Đợt | Làn | Quyền sở hữu cố định | Vì sao tách |
+|---|---|---|---|
+| 0 | F — contract | Chỉ OpenSpec change này và `docs/contracts/archive-admin-v1/**` ở PR sau | Một điểm ký chung, tránh hai contract |
+| 1 | D — dữ liệu | `migrations/archive/**`, `src/lib/archive/db/**`, `tests/integration/archive-db-*` | Một owner schema/ledger và transaction |
+| 1 | A — Admin/API | `src/pages/api/admin/**`, `src/lib/admin/**`, `tests/unit/admin-*` | Một owner collections Admin routes/role guard |
+| 1 | P — public + Wills bridge | `src/pages/api/public/**`, `src/lib/archive/public/**`, `src/pages/api/wills/search.ts`, `facets.ts`, `src/lib/wills/server/identity.ts`, `tests/unit/public-*` | Guest metadata riêng khỏi Admin và Maps UI |
+| 1 | M — Maps | `src/pages/maps/**`, `src/components/maps/**`, `src/styles/maps/**`, `src/lib/maps/**`, `src/pages/api/maps/**`, `tests/e2e/maps-*` | Catalogue/viewer và protected media cùng một owner |
+| 1 | I — ingestion pilot | `src/lib/ingestion/**`, `scripts/ingestion/**`, `tests/integration/ingestion-*` | Manifest và Robson không tranh DB schema |
+| 1 | T — kiểm thử hợp đồng | `tests/e2e/archive-*`, `tests/fixtures/archive/**` | Test ngoài đường code của các làn |
+| 1/2 | X/Q — tích hợp rồi QA | `tests/e2e/integration-*`, báo cáo QA/ledger | Chỉ tích hợp sau lane PR; QA độc lập trên exact SHA |
+| 2 | D/M/I/T tiếp tục | Cùng vùng sở hữu, PR nối tiếp | Mở rộng sau số liệu pilot |
+| Sau pilot | G — quyết định | Chỉ OpenSpec | Không xây machine API trước nhu cầu thật |
 
-- The delivery-policy owner must resolve High/Critical independent-QA, protected `main`, required `quality-gate`, Auto-Merge and exact checked-commit merge guards documented in `docs/ci/overview.md`; do not weaken checks to proceed.
-- The Cloudflare owner must verify scoped credentials, Workers Builds, same-host routing, private R2 access, upload/body limits, billing and rollback readiness on the actual plan. Unsupported or unverified capability blocks release.
-- The platform owner must deliver and preview-test private `essex-archives/maps/` and `essex-archives/wills/` upload/media and same-host Better Auth `OWNER` reviewer verification, with anonymous and `MEMBER` denial. Its code and evidence belong to the owning repo.
-- Both Map and Will published projections and protected media contracts must be available before ingestion PR integration or merge. Reconcile each table's writer with the corresponding change first; do not mark this change complete from Collections-only tests.
+Trong mỗi làn, các task cùng đường dẫn chạy tuần tự. Các làn chạy song song sau F0, dùng contract và DB dev thật ngay từ đầu; không dựng card hay count giả rồi mới nối dữ liệu. Studio tasks do đội platform lập/thi hành trong repo của họ.
 
-## 1. Integrator: contracts and dependency handoff
+## Đợt 0 — contract freeze
+| ID / cỡ / model | Repo, file sở hữu; phụ thuộc; tài liệu phải đọc | Mục tiêu, tiêu chí, test và bằng chứng |
+|---|---|---|
+- [ ] **F0 M — kiến trúc sư** — `collections`, change này và `docs/contracts/archive-admin-v1/**` trong PR contract; không sửa platform. Đọc platform v26 **`d070aa4`** design/specs/`fixtures/v1/collections.json`, Wills/Maps/CI changes, Wills auth/routes/migrations, R2, mockup đủ App/CSS/5 ảnh. — Chốt schema one-record/many-assets, API/roles option A, OWNER migration dependency, manifest/HeldItem, inventory. Giải quyết guest buttons, route công khai ảnh mờ tách route ảnh gốc, public-image rights, cache revocation, internal decision callback, ingress và Cloudflare limits bằng bằng chứng; bổ sung fixtures cho ảnh mờ hợp quyền, ảnh thay thế khi quyền chưa rõ, khách bị chặn ở file gốc, mọi route/lỗi/4 vai trò, eligibility và upload retry. Hai đội xác nhận cùng commit + Michael duyệt mới đạt. Chạy OpenSpec strict và fixture schema validation; nộp version/commit ký, kết quả test, link PR. Thay đổi sau freeze ghi lý do/version và báo Admin team.
 
-- [ ] 1.1 Reconcile source ID, publication state and importer ownership with `build-wills-library` and `build-maps-library`; verify a written ownership matrix in `docs/ingestion/contracts.md` names one automated writer per table and records both changes' handoff tasks.
-- [ ] 1.2 Freeze versioned Muse.AI manifest, per-field evidence/inference, response/error and idempotency schemas in `src/lib/ingestion/contracts.ts`; verify fixtures cover canonical Drive ID + checksum precedence, new request key for same version, and conflicting key reuse.
-- [ ] 1.3 Define platform private upload to `essex-archives/maps/` and `wills/`, scoped machine auth, callbacks and same-host `OWNER` reviewer-session verification in `docs/ingestion/contracts.md`; verify platform owner acknowledges both contracts and preview tests deny unauthorized upload/review. Record actual Cloudflare limits or block release.
-- [ ] 1.4 Assign disjoint lane file paths in `docs/ingestion/lanes.md`; verify no active Wills or Maps agent has overlapping write ownership.
+## Đợt 1 — Robson + Admin API tối thiểu + Maps thật
+| ID / cỡ / model | Repo, file sở hữu; phụ thuộc; tài liệu phải đọc | Mục tiêu, tiêu chí, test và bằng chứng |
+|---|---|---|
+- [ ] **D1 S — DeepSeek Flash** — `collections`, D paths; F0. Đọc `migrations/wills/001-004`, Wills importer, frozen schema. — Expand-only schema dev cho record/assets ordered/source/evidence/audit/outbox, schema owner và migration ledger; 15 records/59 assets fit. Chạy dev migration dry-run, grants/DB integration; nộp SQL output + PR. Không chạy production migration.
+- [ ] **D2 S — MiMo Flash** — `collections`, D paths; D1. Đọc Wills writer và frozen versions. — Một writer transaction/handoff, stable UUID, version/tombstone queries; human edits không bị Muse ghi đè. Chạy concurrency/duplicate/DB tests; nộp output + PR.
+- [ ] **A1 S — DeepSeek Flash** — `collections`, A paths; F0,D1. Đọc `docs/wills-identity-contract.md`, current identity code, frozen auth fixtures. — Verify `collections-admin-v1`, nonce/scope/CSRF, studio current-grant on **mọi mutation**, 503 khi studio lỗi; legacy ticket denied. Chạy 4-role + Muse revoked/self-grant tests; nộp matrix + PR.
+- [ ] **A2 S — MiMo Flash** — `collections`, A paths; A1,D2. Đọc frozen list/detail/stats fixtures. — Implement internal `/stats`, Wills/Maps list/search/detail với real DB và exact DTO/envelopes; studio overview nhận null/unavailable khi lỗi. Chạy contract/DB tests; nộp response evidence + PR.
+- [ ] **A3 S — DeepSeek Flash** — `collections`, A paths; A2. Đọc frozen CRUD/idempotency fixtures. — Implement create/patch/delete with `If-Match`, UUID idempotency and 1-day replay precedence; DELETED revokes reads. Chạy 400/409/422/428/4-role tests; nộp output + PR.
+- [ ] **A4 S — MiMo Flash** — `collections`, A paths; A3,D2. Đọc eligibility and studio decision fixtures. — Publish/unpublish/eligibility with version-bound <=60 s PASS/HOLD, switch check and transactional recheck; idempotent studio review target transition. Chạy conflict/503/rights/Muse-scope tests; nộp output + PR.
+- [ ] **A5 S — DeepSeek Flash** — `collections`, A paths; A4. Đọc staged-upload fixtures and actual Cloudflare limit evidence. — Implement init/content/complete checksum and cleanup for JPG/PNG/PDF/DOCX, 25/100 MiB contract. Chạy 413/415/429, retry/partial tests; nộp checksum/cleanup evidence + PR.
+- [ ] **A6 S — MiMo Flash** — `collections`, A paths; A5. Đọc export fixtures. — CSV/JSON Wills/Maps export with real fields/file metadata, no keys/bytes, formula-safe CSV. Chạy stream/permission/escaping tests; nộp sample safe export + PR.
+- [ ] **P1 S — DeepSeek Flash** — `collections`, P paths; F0,D1. Đọc old Wills guest-deny spec, current search/facets/identity, frozen public fixtures. — Published-only guest Wills/Maps metadata routes and Wills bridge; keep PDF MEMBER-only, drafts hidden. Chạy public API/4-role tests; nộp guest/member response evidence + PR.
+- [ ] **I1 S — MiMo Flash** — `collections`, I paths; F0,D1. Đọc manifest/schema and source fixture. — Versioned manifest importer for Drive/R2/chat, record identity separate from asset checksum; no machine API. Chạy retry/new-checksum/cross-source tests; nộp fixtures + PR.
+- [ ] **I2 S — DeepSeek Flash** — `collections`, I paths; I1,D2. Đọc auto-publish/evidence rules. — OCR/extraction and source-backed verified/estimated/unknown proposal; ambiguous files researched before hold, no invented licence/reference. Chạy evidence/conflict tests; nộp research log + PR.
+- [ ] **I3 M — MiMo Flash** — `collections`, I paths; I2,A4,A5. Đọc 15 Robson Will/59 asset pilot manifest and rights policy. — End-to-end dev/preview pilot: intake, research, review, publish, member download; measure hold rate before API decision. Chạy pilot E2E/checksum/guest denial; nộp counts/hold rate/tests + PR.
+- [ ] **M1 S — MiMo Flash** — `collections`, M paths; F0,D1,P1. Đọc Maps mockup inventory and frozen public route fixtures. — Real Maps search/facets/sort/count; guest card selects blurred derivative only if public-image rights are evidenced, otherwise placeholder; no five sample rows. Chạy API/DB tests; nộp response output + PR.
+- [ ] **M2 S — DeepSeek Flash** — `collections`, M paths; M1. Đọc all mockup App/CSS/5 images as visual reference, current site shell. — Build catalogue/cards/list/filters/empty state with actual M1 API; clicking a blurred card image requests Community sign-in and exact-map return, with no guest zoom. Chạy targeted Maps a11y/e2e including blurred guest card versus placeholder; nộp desktop/tablet/mobile screenshots + PR.
+- [ ] **M3 S — MiMo Flash** — `collections`, M paths; M2,A5. Đọc frozen media/identity/rights fixtures, Wills PDF implementation. — Generate downsampled approximately 320px strongly raster-blurred derivative on server for rights-cleared Maps and serve it on separate public route; unknown rights return placeholder/no derivative. Test pixel dimensions, irreversibility by removing CSS, rights evidence, 404 withdrawal and `no-store` header; nộp fixture/image-test output + PR.
+- [ ] **M3b S — MiMo Flash** — `collections`, M paths; M3,A5. Đọc frozen media/identity/rights fixtures, Wills PDF implementation. — Collections Worker member preview/full/tile/download routes from private `ARCHIVES`, rights + MEMBER gate, no keys/presigned URLs. Chạy guest-denial/rights/byte-range tests against same fixture as public blurred image; nộp security results + PR.
+- [ ] **M4 M — DeepSeek Flash** — `collections`, M paths; M3b. Đọc mockup viewer inventory, auth-return contract. — Full-screen viewer with zoom/pan/rotate/fit/presets/sliders/details/next-prev, tooltips/labels and exact-record guest sign-in return. Chạy viewer keyboard/touch/e2e; nộp three viewport screenshots + PR.
+- [ ] **T1 S — DeepSeek Flash** — `collections`, T paths; A4,P1,M3b,I1. Đọc frozen cross-repo fixtures. — Contract tests for every collections route/error and Admin/Editor/MEMBER/guest plus Muse self-review/revoked scope; test genuine DB fixtures. Chạy contract/e2e; nộp results + PR.
+- [ ] **X1 M — integrator** — `collections`, integration paths and cross-lane wiring only after lane PRs; D2,A6,I3,M4,T1. Đọc all PR evidence/current CI. — Reconcile Wills importer, guest routes and Maps media, run real Robson/Map/Studio preview flow. Classify actual PR diff and run required typecheck/unit/OpenSpec/build/bundle/targeted e2e. Nộp task ledger, outputs, screenshots, link integration PR. Không chạm Admin UI.
+- [ ] **Q1 M — QA model khác tác giả** — `collections`, QA report only; X1 exact candidate SHA. Đọc mockup and all contract fixtures. — Independently verify 4 roles, Muse scopes, guest blurred-image eligibility and sign-in return, original denial, cache revocation, file rights, review atomicity, takedown, 413/429/503 and visual desktop/tablet/mobile against mockup; authenticated approval on exact SHA. Nộp report/screenshots/test output/review link. No code edits.
 
-## 2. Lane A: intake API (after 1.2-1.3)
+## Đợt 2 — mở rộng khi pilot đạt
+| ID / cỡ / model | Repo, file sở hữu; phụ thuộc; tài liệu phải đọc | Mục tiêu, tiêu chí, test và bằng chứng |
+|---|---|---|
+- [ ] **I4 M — MiMo Flash** — `collections`, I paths; I3, approved cost/credential gate. Đọc pilot metrics/manifest. — Bounded direct Drive→private R2 transfer of 5.13 GB corpus, bulk PDFs and chat files through same manifest; never chat/public API transfer. Chạy restart/checksum reconciliation; nộp source totals/throughput/cost/tests + PR.
+- [ ] **D3 S — DeepSeek Flash** — `collections`, D paths; D2,I4. Đọc retention/evidence budget contract. — Quarantine orphan/partial objects and bounded evidence ledger; never delete referenced originals. Chạy reconciliation DB tests; nộp report + PR.
+- [ ] **M5 S — MiMo Flash** — `collections`, M paths; M4,I4. Đọc derivative/privacy policy. — Further OCR/thumbnail/tile derivative presentation and redacted DOCX; original contact letterhead held. Chạy privacy/media e2e; nộp three screenshots/tests + PR.
+- [ ] **T2 S — DeepSeek Flash** — `collections`, T paths; D3,M5. Đọc expansion fixtures. — Add real batch/rights/derivative regression tests. Chạy targeted tests; nộp output + PR.
+- [ ] **X2 M — integrator** — `collections`, integration paths; I4,D3,M5,T2. Đọc all lane PRs/CI. — Integrate expansion on exact SHA, classify diff/run all required gates; nộp ledger, results and integration PR.
+- [ ] **Q2 M — QA model khác tác giả** — `collections`, QA report only; X2. Đọc contract and mockup. — Independently test exact merge SHA incl. 4 roles and three viewport visual comparison; nộp screenshots, test report and approved review link.
 
-Ownership: `src/pages/api/ingestion/**`, `src/lib/ingestion/intake/**`, `tests/unit/ingestion-intake-*.test.mjs`, `tests/integration/ingestion-intake-*.test.mjs`.
+## Sau pilot và cổng chủ sở hữu
+- [ ] **G1 S — kiến trúc sư** — `collections`, chỉ OpenSpec; I3. Đọc measured Robson hold rate, throughput and operator time. — Decide with evidence whether machine-to-machine ingestion API/quota UI is needed; no speculative implementation. Nộp metrics, decision and planning PR.
 
-- [ ] 2.1 Implement scoped authenticated manifest submission with strict type/size and per-credential rate/byte/concurrency limits; verify unauthorized/malformed requests and explicit `413`/`429` cases in tests.
-- [ ] 2.2 Implement source ID/checksum idempotency and changed-file version handling; verify retry does not create duplicate rows or replace published bytes.
-- [ ] 2.3 Integrate platform private upload acknowledgement before acceptance; verify partial upload leaves no public catalogue row and retry succeeds in preview.
-
-## 3. Lane B: provenance and publication engine (after 1.2)
-
-Ownership: `src/lib/ingestion/policy/**`, `migrations/ingestion/**`, `tests/unit/ingestion-policy-*.test.mjs`, `tests/integration/ingestion-policy-*.test.mjs`.
-
-- [ ] 3.1 Add staging, field evidence, conflict, validation and audit tables with least-privilege grants; verify dev-DB tests prevent public read of drafts, evidence secrets and object keys.
-- [ ] 3.2 Implement deterministic eligibility checks for verified identity, file integrity, duplicate ambiguity and required fields; verify table-driven tests for publish/review outcomes.
-- [ ] 3.3 Implement atomic publication and catalogue revision update with idempotent retry; verify failed transaction leaves no published partial record.
-- [ ] 3.4 Preserve estimated labels and source links for optional inferred values while rejecting inferred identity claims; verify public projection tests and contradictory-source fixtures.
-- [ ] 3.5 Add a server-side auto-publication switch defaulting off, checked at the publication boundary; verify an eligible submission stays staged while off and publishes only after explicit enable and eligibility recheck.
-
-## 4. Lane C: kind-specific adapters (after 1.2 and catalogue contracts)
-
-Ownership: `src/lib/ingestion/adapters/**`, `tests/unit/ingestion-adapter-*.test.mjs`.
-
-- [ ] 4.1 Map verified Map identity, places, date and preview availability into the Maps catalogue contract; verify fixture tests for unknown and estimated values.
-- [ ] 4.2 Map verified Will source ID, surname and nullable fields into the Wills published projection without changing stable UUIDs; verify duplicate and re-import fixture tests.
-- [ ] 4.3 Document field mapping and required/optional rules in `docs/ingestion/fields.md`; verify each manifest field has a documented destination or explicit rejection.
-
-## 5. Lane D: reviewer workflow (after 1.2 and policy contract)
-
-Ownership: `src/pages/ingestion-review/**`, `src/scripts/ingestion-review/**`, `tests/e2e/ingestion-review.spec.ts`, `tests/unit/ingestion-review-*.test.mjs`.
-
-- [ ] 5.1 Add reviewer list/detail guarded by platform-verified Better Auth `OWNER` session on every request; verify anonymous and `MEMBER` users cannot read drafts/evidence and review e2e shows held records to `OWNER`.
-- [ ] 5.2 Add corrected-field approval/rejection with recorded actor and reason; verify audit and concurrent-update tests prevent silent overwrites or later agent resubmission of reviewer decisions.
-
-## 6. Integrator: end-to-end rollout
-
-- [ ] 6.1 Wire intake, policy, adapters and review only after both catalogues and platform contracts are available; verify valid Map/Will, optional inference, conflict, duplicate, changed-file and partial-upload flows against dev DB and platform preview.
-- [ ] 6.2 Run a dry-run on selected Drive-derived samples with auto-publication disabled; verify expected publish/review decisions, anonymous denial of both R2 prefixes and old public paths, and absence of public leaks before enabling publication.
-- [ ] 6.3 Classify actual diff and run all selected local gates, including strict OpenSpec, typecheck, unit, integration, build, bundle and targeted e2e; record executed evidence in task ledger.
-- [ ] 6.4 Deliver one ingestion PR through repository guards and verify production with a non-destructive test record; record evidence before marking complete.
+Owner gates: production Neon migration; enable Community/Wills/Maps/auto-publish switches; role/access changes including real Admin bootstrap and OWNER transition; credential rotation/new paid resource; **merge into main that automatically deploys production**. Resolve each gate before its dependent action. Rotate exposed R2 token before real ingestion. Critical migration work waits owner approval and independent QA; never auto-merge prohibited delivery-policy changes. Merge only exact green checked SHA through guarded script and verify `/api/health` after automatic production deployment. Other tasks proceed and report once.

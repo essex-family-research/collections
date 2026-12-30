@@ -1,0 +1,223 @@
+---
+// Maps catalogue + viewer (task 3.8). Layout/controls follow the
+// docs/Maps.tar.gz mockup; data comes from GET /api/public/maps.
+// SSR only to embed a member hint from a verified identity signature
+// (no nonce claim here — single-use claim stays on the API routes,
+// which re-verify and fail closed). Guests get metadata + blurred
+// preview/placeholder; originals are member-only server-side.
+import "../styles/maps.css";
+import { env as workerEnv } from "cloudflare:workers";
+import { verifyIdentitySignature } from "../lib/wills/server/identity";
+import { runtimeEnv } from "../lib/wills/server/http";
+
+export const prerender = false;
+
+const env = { ...runtimeEnv(Astro.locals), ...(workerEnv as Record<string, unknown>) };
+const identity = await verifyIdentitySignature(Astro.request, env).catch(() => null);
+const member = identity !== null;
+// Member hint is per-request: never cache this SSR page.
+Astro.response.headers.set("Cache-Control", "private, no-store");
+
+const icon = (paths: string, size = 18) =>
+  `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;
+const I = {
+  search: icon('<circle cx="11" cy="11" r="7"/><path d="m21 21-4.35-4.35"/>', 17),
+  x: icon('<path d="M18 6 6 18"/><path d="m6 6 12 12"/>', 15),
+  chevronDown: icon('<path d="m6 9 6 6 6-6"/>', 15),
+  list: icon('<path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01"/>', 16),
+  grid: icon('<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/>', 16),
+  info: icon('<circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/>'),
+  download: icon('<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/>'),
+  chevronLeft: icon('<path d="m15 18-6-6 6-6"/>'),
+  chevronRight: icon('<path d="m9 18 6-6-6-6"/>'),
+  close: icon('<path d="M18 6 6 18"/><path d="m6 6 12 12"/>'),
+  minus: icon('<path d="M5 12h14"/>', 16),
+  plus: icon('<path d="M5 12h14"/><path d="M12 5v14"/>', 16),
+  rotateCcw: icon('<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/>', 16),
+  rotateCw: icon('<path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/>', 16),
+  maximize: icon('<path d="M8 3H5a2 2 0 0 0-2 2v3"/><path d="M21 8V5a2 2 0 0 0-2-2h-3"/><path d="M3 16v3a2 2 0 0 0 2 2h3"/><path d="M16 21h3a2 2 0 0 0 2-2v-3"/>', 15),
+  sliders: icon('<path d="M4 21v-7"/><path d="M4 10V3"/><path d="M12 21v-9"/><path d="M12 8V3"/><path d="M20 21v-5"/><path d="M20 12V3"/><path d="M2 14h4"/><path d="M10 8h4"/><path d="M18 16h4"/>', 16),
+  refresh: icon('<path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/>', 15),
+  sun: icon('<circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/>', 15),
+  contrast: icon('<circle cx="12" cy="12" r="10"/><path d="M12 18a6 6 0 0 0 0-12v12z"/>', 15),
+  droplets: icon('<path d="M7 16.3c2.2 0 4-1.83 4-4.05 0-1.16-.57-2.26-1.71-3.19S7.29 6.75 7 5.3c-.29 1.45-1.14 2.84-2.29 3.76S3 11.1 3 12.25c0 2.22 1.8 4.05 4 4.05z"/><path d="M12.56 6.6A10.97 10.97 0 0 0 14 3.02c.5 2.5 2 4.9 4 6.5s3 3.5 3 5.5a6.98 6.98 0 0 1-11.91 4.97"/>', 15),
+  palette: icon('<circle cx="13.5" cy="6.5" r=".5"/><circle cx="17.5" cy="10.5" r=".5"/><circle cx="8.5" cy="7.5" r=".5"/><circle cx="6.5" cy="12.5" r=".5"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z"/>', 15),
+};
+---
+
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="icon" href="/favicon.ico" />
+    <meta name="generator" content={Astro.generator} />
+    <title>Maps — Essex Family Research</title>
+    <meta name="description" content="Search historic maps of Essex towns, parishes and places. Members can view and download the originals." />
+  </head>
+  <body data-member={member ? "true" : "false"}>
+    <header class="m-header">
+      <div class="m-header-inner">
+        <a class="m-brand" href="/maps">
+          <span class="m-brand-badge">W</span>
+          <span class="m-brand-name">Essex Family Research</span>
+        </a>
+        <nav class="m-nav" aria-label="Sections">
+          <a href="/maps" aria-current="page">Maps</a>
+          <a href="/wills">Wills</a>
+          <a href="/learning">Learning</a>
+          <a href="/mysteries">Mysteries</a>
+          <a href="/community">Community</a>
+        </nav>
+        <button type="button" class="m-search-focus" id="map-search-focus" aria-label="Search maps" set:html={I.search} />
+      </div>
+    </header>
+
+    <main class="m-main">
+      <section class="m-hero">
+        <h1>Maps.</h1>
+        <p class="m-lede">Historic maps of Essex towns, parishes and places — search by town, parish or place, then view the whole sheet.</p>
+        <div class="m-search" role="search">
+          <Fragment set:html={I.search} />
+          <input id="map-search" type="search" placeholder="Search town, parish or place…" aria-label="Search maps" autocomplete="off" enterkeyhint="search" />
+          <button type="button" class="m-clear" id="map-clear" aria-label="Clear search" hidden set:html={I.x} />
+          <button type="button" class="m-search-btn" id="map-search-btn">Search</button>
+        </div>
+      </section>
+
+      <section class="m-results" id="results">
+        <div class="m-filters">
+          <label class="m-filter"><span>Place</span><span class="m-select-wrap">
+            <select id="filter-place" aria-label="Place"><option>All places</option></select>
+            <Fragment set:html={I.chevronDown} /></span></label>
+          <label class="m-filter"><span>Archive</span><span class="m-select-wrap">
+            <select id="filter-archive" aria-label="Archive"><option>All archives</option></select>
+            <Fragment set:html={I.chevronDown} /></span></label>
+          <label class="m-filter"><span>Century</span><span class="m-select-wrap">
+            <select id="filter-century" aria-label="Century"><option>All centuries</option></select>
+            <Fragment set:html={I.chevronDown} /></span></label>
+          <label class="m-filter"><span>Sort</span><span class="m-select-wrap">
+            <select id="filter-sort" aria-label="Sort">
+              <option>Title A–Z</option><option>Oldest first</option><option>Newest first</option>
+            </select>
+            <Fragment set:html={I.chevronDown} /></span></label>
+          <div class="m-layout-cell">
+            <div class="m-layout" role="group" aria-label="Layout">
+              <button type="button" id="layout-list" aria-label="List view" aria-pressed="false" set:html={I.list} />
+              <button type="button" id="layout-grid" aria-label="Grid view" aria-pressed="true" set:html={I.grid} />
+            </div>
+          </div>
+        </div>
+
+        <p class="m-count" id="maps-count" aria-live="polite"><strong>0</strong> maps</p>
+        <p class="m-status" id="maps-status" hidden></p>
+        <div class="m-empty" id="maps-empty" hidden>
+          <p>No maps match that search.</p>
+          <button type="button" id="maps-clear-all">Clear search &amp; filters ›</button>
+        </div>
+        <div class="m-grid" id="maps-grid"></div>
+        <div class="m-list" id="maps-list" hidden></div>
+      </section>
+    </main>
+
+    <div class="m-viewer" id="viewer" role="dialog" aria-modal="true" aria-label="Map viewer" hidden>
+      <div class="m-viewer-bar">
+        <div class="m-viewer-title">
+          <h2 id="viewer-title"></h2>
+          <p id="viewer-subtitle"></p>
+        </div>
+        <button type="button" class="m-icon-btn" id="viewer-details-btn" aria-label="Map details" aria-pressed="false">
+          <Fragment set:html={I.info} /><span class="m-tip m-tip-bottom" role="tooltip">Map details</span>
+        </button>
+        <button type="button" class="m-icon-btn" id="viewer-download" aria-label="Download image">
+          <Fragment set:html={I.download} /><span class="m-tip m-tip-bottom" role="tooltip">Download image</span>
+        </button>
+        <span class="m-divider"></span>
+        <button type="button" class="m-icon-btn" id="viewer-prev" aria-label="Previous map">
+          <Fragment set:html={I.chevronLeft} /><span class="m-tip m-tip-bottom" role="tooltip">Previous map</span>
+        </button>
+        <button type="button" class="m-icon-btn" id="viewer-next" aria-label="Next map">
+          <Fragment set:html={I.chevronRight} /><span class="m-tip m-tip-bottom" role="tooltip">Next map</span>
+        </button>
+        <button type="button" class="m-icon-btn" id="viewer-close" aria-label="Close">
+          <Fragment set:html={I.close} /><span class="m-tip m-tip-bottom" role="tooltip">Close</span>
+        </button>
+      </div>
+
+      <div class="m-stage-wrap" id="viewer-stage-wrap">
+        <div class="m-stage" id="viewer-stage">
+          <img id="viewer-img" alt="" draggable="false" />
+        </div>
+
+        <div class="m-details" id="viewer-details" hidden>
+          <dl id="viewer-details-fields"></dl>
+          <p class="m-filename" id="viewer-filename"></p>
+        </div>
+
+        <div class="m-adjust" id="viewer-adjust" hidden>
+          <div class="m-presets">
+            <button type="button" class="m-preset" data-preset="Original" aria-pressed="true">Original</button>
+            <button type="button" class="m-preset" data-preset="Sepia" aria-pressed="false">Sepia</button>
+            <button type="button" class="m-preset" data-preset="B&amp;W" aria-pressed="false">B&amp;W</button>
+            <button type="button" class="m-preset" data-preset="Vivid" aria-pressed="false">Vivid</button>
+            <span class="m-reset">
+              <button type="button" class="m-icon-btn" id="adjust-reset" aria-label="Reset adjustments">
+                <Fragment set:html={I.refresh} /><span class="m-tip m-tip-left" role="tooltip">Reset adjustments</span>
+              </button>
+            </span>
+          </div>
+          <div class="m-sliders">
+            <div class="m-slider"><span class="m-slider-icon" aria-hidden="true"><Fragment set:html={I.rotateCw} /></span>
+              <input type="range" id="slider-rotate" aria-label="Rotate" min="0" max="360" step="1" value="0" />
+              <output id="slider-rotate-value">0°</output></div>
+            <div class="m-slider"><span class="m-slider-icon" aria-hidden="true"><Fragment set:html={I.sun} /></span>
+              <input type="range" id="slider-brightness" aria-label="Brightness" min="40" max="160" step="1" value="100" />
+              <output id="slider-brightness-value">100%</output></div>
+            <div class="m-slider"><span class="m-slider-icon" aria-hidden="true"><Fragment set:html={I.contrast} /></span>
+              <input type="range" id="slider-contrast" aria-label="Contrast" min="40" max="160" step="1" value="100" />
+              <output id="slider-contrast-value">100%</output></div>
+            <div class="m-slider"><span class="m-slider-icon" aria-hidden="true"><Fragment set:html={I.droplets} /></span>
+              <input type="range" id="slider-saturation" aria-label="Saturation" min="0" max="200" step="1" value="100" />
+              <output id="slider-saturation-value">100%</output></div>
+            <div class="m-slider"><span class="m-slider-icon" aria-hidden="true"><Fragment set:html={I.palette} /></span>
+              <input type="range" id="slider-colour" aria-label="Colour" min="-180" max="180" step="1" value="0" />
+              <output id="slider-colour-value">0°</output></div>
+          </div>
+        </div>
+
+        <div class="m-toolbar">
+          <button type="button" class="m-icon-btn" id="zoom-out" aria-label="Zoom out">
+            <Fragment set:html={I.minus} /><span class="m-tip m-tip-top" role="tooltip">Zoom out</span>
+          </button>
+          <button type="button" class="m-text-btn" id="zoom-reset" aria-label="Reset zoom">
+            <span id="zoom-label">100%</span><span class="m-tip m-tip-top" role="tooltip">Reset zoom</span>
+          </button>
+          <button type="button" class="m-icon-btn" id="zoom-in" aria-label="Zoom in">
+            <Fragment set:html={I.plus} /><span class="m-tip m-tip-top" role="tooltip">Zoom in</span>
+          </button>
+          <span class="m-divider"></span>
+          <button type="button" class="m-icon-btn" id="rotate-left" aria-label="Rotate left 90°">
+            <Fragment set:html={I.rotateCcw} /><span class="m-tip m-tip-top" role="tooltip">Rotate left 90°</span>
+          </button>
+          <button type="button" class="m-text-btn narrow" id="rotation-reset" aria-label="Reset rotation">
+            <span id="rotation-label">0°</span><span class="m-tip m-tip-top" role="tooltip">Reset rotation</span>
+          </button>
+          <button type="button" class="m-icon-btn" id="rotate-right" aria-label="Rotate right 90°">
+            <Fragment set:html={I.rotateCw} /><span class="m-tip m-tip-top" role="tooltip">Rotate right 90°</span>
+          </button>
+          <span class="m-divider"></span>
+          <button type="button" class="m-icon-btn" id="viewer-fit" aria-label="Fit to screen">
+            <Fragment set:html={I.maximize} /><span class="m-tip m-tip-top" role="tooltip">Fit to screen</span>
+          </button>
+          <button type="button" class="m-icon-btn" id="viewer-adjust-btn" aria-label="Colour &amp; brightness" aria-pressed="false">
+            <Fragment set:html={I.sliders} /><span class="m-tip m-tip-top" role="tooltip">Colour &amp; brightness</span>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <script>
+      import "../scripts/maps/main.ts";
+    </script>
+  </body>
+</html>
