@@ -413,7 +413,7 @@ function memberRequest() {
 test("member PRIVATE and VIEW_ONLY download denied 403, view allowed shape", async () => {
   const bucket = { get: async () => ({ body: new Uint8Array([1, 2]).buffer }),
     put: async () => {}, delete: async () => {} };
-  const memberEnv = { WILLS_IDENTITY_HMAC_SECRET: IDENTITY_VALUE };
+  const memberEnv = { COLLECTIONS_IDENTITY_HMAC_SECRET: IDENTITY_VALUE };
   const deps = (record) => ({ db: serviceDb(record), bucket, claimNonce: async () => true });
   const priv = mapRecord({ status: "PUBLISHED", downloadRights: "PRIVATE" });
   assert.equal((await service.memberMapFile(priv.id, "image")(memberRequest(), memberEnv, deps(priv))).status, 403);
@@ -717,7 +717,7 @@ test("idempotency PENDING lease SQL; public q DTO-only; member first allowed; bl
   const bucket = { get: async (key) => { servedKey = key;
       return { body: new Uint8Array([1]).buffer }; },
     put: async () => {}, delete: async () => {} };
-  const memberEnv = { WILLS_IDENTITY_HMAC_SECRET: IDENTITY_VALUE };
+  const memberEnv = { COLLECTIONS_IDENTITY_HMAC_SECRET: IDENTITY_VALUE };
   const res = await service.memberMapFile(published.id, "image")(memberRequest(), memberEnv,
     { db: serviceDb(published, [unknownFirst, allowedSecond]), bucket,
       claimNonce: async () => true });

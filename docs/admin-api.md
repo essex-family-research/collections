@@ -15,7 +15,7 @@ migration + merge (merge to `main` deploys production).
 | `COLLECTIONS_AUTO_PUBLISH_ENABLED` | Muse auto-publish switch | Absent/anything but `true` ⇒ Muse publish `403` (OFF) |
 | `STUDIO` service binding, or `STUDIO_AUTHORIZE_URL` + `STUDIO_SERVICE_CREDENTIAL` | Studio current-grant check `POST /api/admin/authorize` on **every** Admin request | `503`, no write |
 | `ARCHIVES` R2 binding (exists) | Private originals + blurred derivatives | Upload/media `503` |
-| `WILLS_IDENTITY_HMAC_SECRET` (exists) | Member ticket for Map originals | Guest/member file `401` |
+| `COLLECTIONS_IDENTITY_HMAC_SECRET` (value not yet placed by Michael ⇒ absent) | Member ticket for Map originals and Wills; same name as the platform signer env (platform signer == collections verifier) | Absent ⇒ fail closed; guest/member file `401` |
 
 ## Assertion wire format (integration point)
 

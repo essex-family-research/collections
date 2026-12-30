@@ -31,7 +31,7 @@ function memberHeaders(nonce = randomBytes(16).toString("hex")) {
 
 const fullEnv = {
   WILLS_CATALOGUE_ENABLED: "true",
-  WILLS_IDENTITY_HMAC_SECRET: SECRET,
+  COLLECTIONS_IDENTITY_HMAC_SECRET: SECRET,
   WILLS_MEDIA_DATABASE_URL: "postgres://configured",
 };
 
