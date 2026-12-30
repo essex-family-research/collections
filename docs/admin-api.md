@@ -1,10 +1,13 @@
 # Collections Admin API + Maps page (contract v1, platform `d070aa4`)
 
-Implementation of platform tasks 3.1–3.11. **Nothing here is enabled in
-production by merging alone**: switches stay OFF, the catalogue flag
-(`WILLS_CATALOGUE_ENABLED`) is untouched, and every route fails closed until
-the environment below is provisioned and Michael approves the production
-migration + merge (merge to `main` deploys production).
+Implementation of platform tasks 3.1–3.11. **Merging alone enables
+nothing**: Michael enabled the switches on 2026-12-30 (platform
+`WILLS_PROXY="on"`, collections `WILLS_CATALOGUE_ENABLED="true"`), but
+every route still fails closed until the environment below is provisioned
+— the database URL secrets and the production Neon migration are still
+pending (guest `401` before any DB lookup, member/admin data `503`) — and
+Michael approves the production migration + merge (merge to `main` deploys
+production).
 
 ## Environment (all absent ⇒ fail closed)
 
@@ -15,7 +18,7 @@ migration + merge (merge to `main` deploys production).
 | `COLLECTIONS_AUTO_PUBLISH_ENABLED` | Muse auto-publish switch | Absent/anything but `true` ⇒ Muse publish `403` (OFF) |
 | `STUDIO` service binding, or `STUDIO_AUTHORIZE_URL` + `STUDIO_SERVICE_CREDENTIAL` | Studio current-grant check `POST /api/admin/authorize` on **every** Admin request | `503`, no write |
 | `ARCHIVES` R2 binding (exists) | Private originals + blurred derivatives | Upload/media `503` |
-| `COLLECTIONS_IDENTITY_HMAC_SECRET` (value not yet placed by Michael ⇒ absent) | Member ticket for Map originals and Wills; same name as the platform signer env (platform signer == collections verifier) | Absent ⇒ fail closed; guest/member file `401` |
+| `COLLECTIONS_IDENTITY_HMAC_SECRET` (value placed by Michael 2026-12-30) | Member ticket for Map originals and Wills; same name as the platform signer env (platform signer == collections verifier) | Absent ⇒ fail closed; guest/member file `401` |
 
 ## Assertion wire format (integration point)
 
@@ -133,8 +136,9 @@ publish returns the full record.
   and cost are **unverified** until a preview deploy with a real
   rights-evidenced Map; if the binding is absent and no derivative is
   stored, the route 404s and the card placeholder shows.
-- Production migration, Neon writer login, assertion secret, studio binding
-  and switch enablement are Michael's gates; dev/preview DB verification of
+- Production migration, database URL secrets, Neon writer login and studio
+  binding are Michael's gates (switches were enabled by Michael 2026-12-30;
+  assertion/identity secrets placed); dev/preview DB verification of
   the migration is still required before merge. The CTE statements have not
   run against real Postgres yet: on a disposable dev branch verify
   migration apply + re-apply (counters backfill, deferrable sequence

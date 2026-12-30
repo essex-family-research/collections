@@ -20,22 +20,24 @@ Wills database check. These results do not establish production readiness.
    nonce replay rejection. Run the 50 golden queries and 10k-row benchmark
    with EXPLAIN; record p50, p95, environment and query plans. A skipped DB
    test is a blocker, not a pass.
-2. **Platform companion change.** Current platform main serves `/wall/login`
-   and redirects successful login to `/wall/profile` or `/community`; it has no
-   Wills `returnTo` flow. Collections' `/sign-in?returnTo=...` is provisional.
-   Agree and implement an allowlisted return contract, protected PDF route,
-   role checks, R2 access, range/HEAD behavior, and same-host routing in the
-   owning platform repo. Verify with a real member and anonymous session.
+2. **Platform companion change.** Implemented: platform `WILLS_PROXY="on"`
+   (Michael, 2026-12-30) proxies same-host `/wills/` + `/api/wills/*` and
+   guest `/wills/` redirects to sign-in with `returnTo=/wills/` (verified
+   live on preview). Still to verify with a real member session: signed
+   identity end to end, protected PDF route, role checks, R2 access, and
+   range/HEAD behavior once the database URL secrets are placed.
 3. **Cloudflare production setup.** The local bundle dry-run lists `SESSION`,
-   `IMAGES`, and `ASSETS`; it does not establish the Wills Neon binding. Both
-   Wills public APIs return uncached 503 by default, even if a database URL is
-   configured. Keep `WILLS_CATALOGUE_ENABLED` at its `false` default in
-   Production (the endpoints are also member-only: they require a valid
-   platform-signed identity per `docs/wills-identity-contract.md`) until
-   the owner verifies scoped DB read access and private-key denial on dev,
-   distributed public-search rate limits, domain routing, CSP, Workers Builds,
-   and private media access on the target account; then set it to exactly
-   `true` only as part of the separately approved release. The isolate limiter
+   `IMAGES`, and `ASSETS`; it does not establish the Wills Neon binding.
+   `WILLS_CATALOGUE_ENABLED` was set to exactly `true` by Michael on
+   2026-12-30 (dashboard + code agree; rollback = set `false` and
+   redeploy). The endpoints stay member-only (valid platform-signed
+   identity per `docs/wills-identity-contract.md`: guest `401` before any
+   DB lookup) and both Wills public APIs still fail closed uncached `503`
+   until the database URL secrets are placed and the target Neon branch is
+   migrated. The owner must still verify scoped DB read access and
+   private-key denial on dev, distributed public-search rate limits, domain
+   routing, CSP, Workers Builds, and private media access on the target
+   account before the production release. The isolate limiter
    alone is not sufficient for public traffic.
 4. **Delivery gates.** The repository's High/Critical independent QA currently
    fails closed; protected `main`, Auto-Merge, and Cloudflare deployment setup

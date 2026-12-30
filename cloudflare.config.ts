@@ -11,9 +11,13 @@ export default defineConfig({
 			ASSETS: bindings.assets(),
 			// Private Wills originals bucket (pilot: see docs/wills-identity-contract.md).
 			ARCHIVES: bindings.r2({ name: "essex-archives" }),
-			// Fail-closed default: only the exact string "true" enables the
-			// member-only catalogue APIs; production stays off until release.
-			WILLS_CATALOGUE_ENABLED: bindings.text("false"),
+			// Enabled by Michael 2026-12-30 (dashboard + code now agree);
+			// rollback = set "false" and redeploy. Only the exact string
+			// "true" enables the member-only catalogue APIs. Guests are still
+			// blocked 401 before any DB lookup; member requests fail closed
+			// 503 until the database URL secrets are placed and the target
+			// Neon branch is migrated.
+			WILLS_CATALOGUE_ENABLED: bindings.text("true"),
 		},
 		observability: {
 			enabled: true,
