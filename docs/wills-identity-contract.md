@@ -38,8 +38,12 @@ Claim rules (verified by `src/lib/wills/server/identity.ts`):
   `exp > iat`; the token is rejected once `exp` is reached; `iat` may be at
   most 5 seconds in the future (clock skew allowance).
 - `nonce`: 16–128 characters, no control characters. Fresh per signature.
-  Collections keeps a bounded, per-isolate replay cache: a nonce can be used
-  once; a full cache rejects new nonces (fail closed).
+  Collections claims each nonce exactly once in Neon via
+  `collections.claim_nonce` (migration 003, SECURITY DEFINER; only the
+  SHA-256 hash is stored, purged after the token lifetime plus 60s), so a
+  replay against a different isolate within the 60-second window is still
+  rejected. There is no per-isolate fallback: if the claim cannot run
+  (split DB URL missing, Neon unreachable) the request fails closed `503`.
 
 Verification uses WebCrypto HMAC-SHA256 with `WILLS_IDENTITY_HMAC_SECRET`
 (shared with the platform) and a constant-time signature comparison. Every
@@ -49,13 +53,23 @@ users.
 ## Enforcement points
 
 - `GET /api/wills/search` and `GET /api/wills/facets`: flag off ⇒ `503`
-  (uncached) first; flag on ⇒ verified member identity required before input
-  parsing, rate-limit accounting, and **any** database lookup (`401`
-  otherwise). Success bodies are `Cache-Control: private, no-store`; the
-  per-IP isolate limiter still applies before DB work.
-- `GET/HEAD /api/wills/{id}/pdf`: flag off ⇒ `503`; unverified identity ⇒
-  `401` **before any lookup**; rate limit ⇒ `429`; non-UUID id ⇒ `400`;
-  missing `WILLS_DATABASE_URL` or `ARCHIVES` binding ⇒ `503`; unknown,
+  (uncached) first; flag on ⇒ verified member signature required before
+  input parsing, rate-limit accounting, and **any** database lookup (`401`
+  otherwise, and a guest never touches the database). After the rate limit,
+  the nonce is claimed in Neon (replay ⇒ `401`, claim store down ⇒ `503`),
+  then search/facets read the reader member views
+  (`collections.wills_member_catalogue` / `wills_member_revisions`:
+  published rows only, no `source_*` columns) through the split
+  `WILLS_READER_DATABASE_URL`. Success bodies are
+  `Cache-Control: private, no-store`; the per-IP isolate limiter still
+  applies before DB work.
+- `GET/HEAD /api/wills/{id}/pdf`: flag off ⇒ `503`; unverified identity
+  signature ⇒ `401` **before any lookup**; rate limit ⇒ `429`; non-UUID id
+  ⇒ `400`; missing `WILLS_MEDIA_DATABASE_URL` or `ARCHIVES` binding ⇒
+  `503`; nonce claim (replay ⇒ `401`, claim store down ⇒ `503`); lookup
+  through the media view `collections.wills_media_documents` (the view
+  performs the published JOIN, so the media role holds no catalogue or
+  documents-table grant); unknown,
   unpublished, or **held** document (e.g. DOCX originals) ⇒ `404`; then
   `200`/`206` (single `bytes=` range incl. open-ended and suffix; multi-range
   and malformed ranges ⇒ `416` with `Content-Range: bytes */size`),
@@ -72,19 +86,24 @@ users.
 | Name | Kind | Notes |
 | --- | --- | --- |
 | `WILLS_IDENTITY_HMAC_SECRET` | Worker secret | Shared with the platform; never committed, never logged. Unset ⇒ verification fails closed. |
-| `WILLS_DATABASE_URL` | Worker secret | Neon connection for the catalogue read model. Unset ⇒ `503`. |
+| `WILLS_READER_DATABASE_URL` | Worker secret | Neon login in `collections_reader`: SELECT on the member views + EXECUTE `claim_nonce` only. Unset ⇒ claim fails closed `503`. |
+| `WILLS_MEDIA_DATABASE_URL` | Worker secret | Neon login in `collections_media`: SELECT on the media view, INSERT audit, EXECUTE `claim_nonce` only. Unset ⇒ `503`. |
 | `WILLS_CATALOGUE_ENABLED` | var (text) | Default `"false"` in `cloudflare.config.ts`; only the exact string `"true"` enables the endpoints. |
 | `ARCHIVES` | R2 binding | Bucket `essex-archives`; originals under `wills/` are private; collections reads via the binding only. |
-| `WILLS_DEV_DATABASE_URL` / `WILLS_DEV_BRANCH_ID` | env (scripts only) | Disposable dev branch guard for importers; production branch names rejected. |
+| `WILLS_DEV_DATABASE_URL` / `WILLS_DEV_BRANCH_ID` | env (scripts only) | Dev write scripts additionally require `--confirm-dev-branch=<branch-id>` and a dev sentinel row (`collections.wills_environment`, seeded by the owner on the dev branch only) binding endpoint host, branch id, and login role; see `scripts/wills/dev-guard.mjs`. |
 
 ## Production gates (owner: Michael)
 
 The pilot ships flag **OFF**. Before setting `WILLS_CATALOGUE_ENABLED=true` in
 Production, the owner must approve, with recorded evidence:
 
-1. Migration `002_collections_schema.sql` applied on the target branch and
-   role grants verified (reader cannot touch `collections.wills_documents`;
-   no DELETE grants anywhere).
+1. Migrations `002`, `003` (views + `claim_nonce` + sentinel table), then —
+   after this code is deployed — `004` (revoke legacy table grants) applied
+   on the target branch in that order, and the grant matrix verified:
+   reader = member views + claim only (no draft rows, no `source_*`, no
+   documents), media = media view + audit insert + claim only, no DELETE
+   grants anywhere. Split reader/media Worker secrets set from logins in
+   those roles; the legacy single `WILLS_DATABASE_URL` is retired.
 2. Platform signing implemented against this contract and verified with a
    real member session plus a direct-host anonymous `401` probe.
 3. Private R2 proof: `essex-archives/wills/` denies anonymous reads; legacy

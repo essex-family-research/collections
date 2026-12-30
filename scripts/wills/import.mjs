@@ -1,13 +1,18 @@
 #!/usr/bin/env node
-/** Dev-branch staging importer. Never publishes or changes production data. */
+/** Dev-branch staging importer. Never publishes or changes production data.
+ * Writes are bound by ./dev-guard.mjs: --confirm-dev-branch=<branch-id>,
+ * a dev sentinel row in the target database, and endpoint/branch/role
+ * agreement. Without all of them it refuses before any write. */
 import { neon } from '@neondatabase/serverless';
 import { readManifest } from './manifest.mjs';
+import { assertDevDatabase, confirmDevBranchArg } from './dev-guard.mjs';
 
 const args = process.argv.slice(2);
 const file = args[0];
 const apply = args.includes('--apply-dev');
-if (!file || args.some((x,i) => i > 0 && x !== '--apply-dev')) {
-  console.error('Usage: node scripts/wills/import.mjs <manifest.json> [--apply-dev]');
+const confirm = confirmDevBranchArg(args);
+if (!file || args.some((x,i) => i > 0 && x !== '--apply-dev' && !x.startsWith('--confirm-dev-branch='))) {
+  console.error('Usage: node scripts/wills/import.mjs <manifest.json> [--apply-dev --confirm-dev-branch=<branch-id>]');
   process.exit(2);
 }
 const rows = readManifest(file);
@@ -15,11 +20,12 @@ console.log(JSON.stringify({ event: 'wills_import_validated', rows: rows.length,
 if (!apply) process.exit(0);
 const url = process.env.WILLS_DEV_DATABASE_URL;
 const branch = process.env.WILLS_DEV_BRANCH_ID;
-if (!url || !branch || /^(main|primary|prod|production)$/i.test(branch)) {
-  console.error('Apply requires WILLS_DEV_DATABASE_URL and non-production WILLS_DEV_BRANCH_ID.');
+if (!url || !branch) {
+  console.error('Apply requires WILLS_DEV_DATABASE_URL, WILLS_DEV_BRANCH_ID and --confirm-dev-branch=<branch-id>.');
   process.exit(2);
 }
 const sql = neon(url);
+await assertDevDatabase(sql, { url, branch, confirm });
 // A revision stays invisible until another, separately reviewed publish step.
 const active = await sql.query("SELECT revision FROM wills_revisions WHERE status = 'active' ORDER BY revision DESC LIMIT 1");
 const existing = active.length ? await sql.query('SELECT id,source_archive,source_reference,source_record_id FROM wills_catalogue WHERE revision = $1', [active[0].revision]) : [];

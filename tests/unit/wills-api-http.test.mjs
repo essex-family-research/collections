@@ -27,7 +27,7 @@ test("catalogue requires WILLS_CATALOGUE_ENABLED=true exactly, even when the DB 
   for (const value of [undefined, "", "false", "TRUE", "1", "True"]) {
     assert.equal(
       catalogueEnabled({
-        WILLS_DATABASE_URL: "configured",
+        WILLS_READER_DATABASE_URL: "configured",
         WILLS_CATALOGUE_ENABLED: value,
       }),
       false,

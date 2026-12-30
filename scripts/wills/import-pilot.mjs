@@ -12,8 +12,11 @@
  *     in the catalogue, and every DOCX original in the held list
  *     (state `held`; held originals are never served by the PDF endpoint).
  *
- * `--apply-dev` additionally requires WILLS_DEV_DATABASE_URL and a
- * WILLS_DEV_BRANCH_ID that is never a production branch name. It creates a
+ * `--apply-dev` additionally requires WILLS_DEV_DATABASE_URL,
+ * WILLS_DEV_BRANCH_ID, `--confirm-dev-branch=<branch-id>`, and a dev
+ * sentinel row in the target database binding endpoint/branch/role
+ * (see ./dev-guard.mjs); without all of them it refuses before any write.
+ * It creates a
  * staging revision, inserts the rows, flips active/previous in one
  * transaction (same ordering as ./publish.mjs), then upserts
  * collections.wills_documents rows with ON CONFLICT DO NOTHING — it never
@@ -21,10 +24,11 @@
  * it is an idempotent no-op report.
  *
  * Usage:
- *   node scripts/wills/import-pilot.mjs <catalogue.json> <documents.json> [--dry-run] [--apply-dev] [--rows=N] [--docs=N]
+ *   node scripts/wills/import-pilot.mjs <catalogue.json> <documents.json> [--dry-run] [--apply-dev --confirm-dev-branch=<branch-id>] [--rows=N] [--docs=N]
  */
 import { readFileSync } from 'node:fs';
 import { validateManifest } from './manifest.mjs';
+import { assertDevDatabase, confirmDevBranchArg } from './dev-guard.mjs';
 
 const SHA256 = /^[0-9a-f]{64}$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -34,7 +38,6 @@ const KEY_PREFIX = 'wills/';
 const DOC_STATES = new Set(['published', 'held']);
 const DEFAULT_EXPECTED_ROWS = 15;
 const DEFAULT_EXPECTED_DOCS = 41;
-const PRODUCTION_BRANCH = /^(main|primary|prod|production)$/i;
 
 const args = process.argv.slice(2);
 const flags = args.filter((a) => a.startsWith('--'));
@@ -56,7 +59,7 @@ const expectDocs = numFlag('docs', DEFAULT_EXPECTED_DOCS);
 
 if (positional.length !== 2) {
   console.error(
-    'Usage: node scripts/wills/import-pilot.mjs <catalogue.json> <documents.json> [--dry-run] [--apply-dev] [--rows=N] [--docs=N]',
+    'Usage: node scripts/wills/import-pilot.mjs <catalogue.json> <documents.json> [--dry-run] [--apply-dev --confirm-dev-branch=<branch-id>] [--rows=N] [--docs=N]',
   );
   process.exit(2);
 }
@@ -155,13 +158,16 @@ if (dryRun) process.exit(0);
 // --- apply-dev ----------------------------------------------------------------
 const url = process.env.WILLS_DEV_DATABASE_URL;
 const branch = process.env.WILLS_DEV_BRANCH_ID;
-if (!url || !branch || PRODUCTION_BRANCH.test(branch)) {
-  console.error('Apply requires WILLS_DEV_DATABASE_URL and a non-production WILLS_DEV_BRANCH_ID.');
+const confirm = confirmDevBranchArg(args);
+if (!url || !branch || !confirm) {
+  console.error('Apply requires WILLS_DEV_DATABASE_URL, WILLS_DEV_BRANCH_ID and --confirm-dev-branch=<branch-id>.');
   process.exit(2);
 }
 
 const { neon } = await import('@neondatabase/serverless');
 const sql = neon(url);
+// Bind endpoint/branch/role to the dev sentinel row before any write.
+await assertDevDatabase(sql, { url, branch, confirm });
 
 const identityKey = (archive, reference, sourceRecordId) =>
   JSON.stringify([archive, reference, sourceRecordId].map((v) => String(v).trim().toLowerCase()));

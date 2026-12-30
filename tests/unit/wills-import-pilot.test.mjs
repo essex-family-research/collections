@@ -187,26 +187,23 @@ test("dry-run accepts --rows/--docs overrides for non-pilot datasets", () => {
   }
 });
 
-test("--apply-dev without a non-production dev branch is refused after validation", () => {
+test("--apply-dev without dev env and confirm flag is refused after validation", () => {
   const result = withFixtures(undefined, ["--apply-dev"]);
   // Validation passes (exit would be 1 otherwise); the dev-branch guard exits 2.
   assert.equal(result.status, 2, result.stderr);
   assert.match(
     result.stderr,
-    /Apply requires WILLS_DEV_DATABASE_URL and a non-production WILLS_DEV_BRANCH_ID/,
+    /Apply requires WILLS_DEV_DATABASE_URL, WILLS_DEV_BRANCH_ID and --confirm-dev-branch/,
   );
 });
 
-test("--apply-dev with a production-looking branch name is refused", () => {
+test("--apply-dev without --confirm-dev-branch is refused even with dev env set", () => {
   const result = withFixtures(undefined, ["--apply-dev"], {
-    WILLS_DEV_DATABASE_URL: "postgres://dev-branch-only",
-    WILLS_DEV_BRANCH_ID: "production",
+    WILLS_DEV_DATABASE_URL: "postgres://dev-branch-only.invalid/db",
+    WILLS_DEV_BRANCH_ID: "dev-wills",
   });
   assert.equal(result.status, 2, result.stderr);
-  assert.match(
-    result.stderr,
-    /non-production WILLS_DEV_BRANCH_ID/,
-  );
+  assert.match(result.stderr, /--confirm-dev-branch/);
 });
 
 test("rejects combining --dry-run with --apply-dev and wrong argument counts", () => {
