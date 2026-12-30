@@ -45,10 +45,14 @@ Claim rules (verified by `src/lib/wills/server/identity.ts`):
   rejected. There is no per-isolate fallback: if the claim cannot run
   (split DB URL missing, Neon unreachable) the request fails closed `503`.
 
-Verification uses WebCrypto HMAC-SHA256 with `WILLS_IDENTITY_HMAC_SECRET`
-(shared with the platform) and a constant-time signature comparison. Every
-range request re-verifies the identity — nothing is cached across requests or
-users.
+Verification uses WebCrypto HMAC-SHA256 with `COLLECTIONS_IDENTITY_HMAC_SECRET`
+and a constant-time signature comparison. The name is the **same on both
+sides**: the platform signer reads the identical
+`COLLECTIONS_IDENTITY_HMAC_SECRET` (platform signer == collections verifier),
+and the secret serves both Wills and Maps. Its value has not yet been placed
+by Michael, and the switches remain OFF (platform `WILLS_PROXY="off"`,
+collections `WILLS_CATALOGUE_ENABLED` text `"false"`). Every range request
+re-verifies the identity — nothing is cached across requests or users.
 
 ## Enforcement points
 
@@ -85,7 +89,7 @@ users.
 
 | Name | Kind | Notes |
 | --- | --- | --- |
-| `WILLS_IDENTITY_HMAC_SECRET` | Worker secret | Shared with the platform; never committed, never logged. Unset ⇒ verification fails closed. |
+| `COLLECTIONS_IDENTITY_HMAC_SECRET` | Worker secret | Same name as the platform signer env (platform signer == collections verifier); serves Wills + Maps. Value not yet placed by Michael; never committed, never logged. Unset/absent ⇒ verification fails closed. |
 | `WILLS_READER_DATABASE_URL` | Worker secret | Neon login in `collections_reader`: SELECT on the member views + EXECUTE `claim_nonce` only. Unset ⇒ claim fails closed `503`. |
 | `WILLS_MEDIA_DATABASE_URL` | Worker secret | Neon login in `collections_media`: SELECT on the media view, INSERT audit, EXECUTE `claim_nonce` only. Unset ⇒ `503`. |
 | `WILLS_CATALOGUE_ENABLED` | var (text) | Default `"false"` in `cloudflare.config.ts`; only the exact string `"true"` enables the endpoints. |

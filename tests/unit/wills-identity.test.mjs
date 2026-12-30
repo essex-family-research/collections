@@ -48,7 +48,7 @@ function signedRequest(value, { secret = SECRET, header, signature } = {}) {
   });
 }
 
-const env = { WILLS_IDENTITY_HMAC_SECRET: SECRET };
+const env = { COLLECTIONS_IDENTITY_HMAC_SECRET: SECRET };
 
 /**
  * Fake claim store simulating collections.claim_nonce in Neon: one shared
@@ -105,7 +105,7 @@ test("fails closed: missing secret, empty secret, missing headers, direct host",
   const request = signedRequest(claims());
   assert.equal(await verifyIdentity(request, {}, NOW, claimOk), null, "no secret");
   assert.equal(
-    await verifyIdentity(request, { WILLS_IDENTITY_HMAC_SECRET: "" }, NOW, claimOk),
+    await verifyIdentity(request, { COLLECTIONS_IDENTITY_HMAC_SECRET: "" }, NOW, claimOk),
     null,
     "empty secret",
   );
