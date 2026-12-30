@@ -1,0 +1,76 @@
+---
+// Admin-only Scalar API reference (add-scalar-api-docs).
+// The gate runs server-side before anything Scalar-related is rendered:
+// guests/members/Editors get a generic 401/403/503 page with no spec, no
+// Scalar CSS and no Scalar script reference. Only an authorized Admin page
+// embeds the OpenAPI document (so Scalar never fetches the spec without
+// assertion headers) and loads the pinned, self-hosted @scalar/api-reference
+// bundle — no CDN, no proxyUrl, persistAuth off, telemetry off.
+import { env as workerEnv } from "cloudflare:workers";
+// @ts-ignore - CSS imported as an inline string so it is only ever sent to
+// an authorized Admin (a static stylesheet link would leak into error pages).
+import scalarCss from "@scalar/api-reference/style.css?inline";
+import spec from "../../../lib/api-docs/openapi.json";
+import { DOCS_HEADERS, docsPageAuth } from "../../../lib/api-docs/docs";
+import { runtimeEnv } from "../../../lib/wills/server/http";
+
+export const prerender = false;
+
+const env = { ...runtimeEnv(Astro.locals), ...(workerEnv as Record<string, unknown>) };
+const auth = await docsPageAuth(Astro.request, env);
+for (const [name, value] of Object.entries(DOCS_HEADERS))
+  Astro.response.headers.set(name, value);
+// Same-origin only: try-it can never reach a Scalar proxy/telemetry host.
+Astro.response.headers.set(
+  "Content-Security-Policy",
+  "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; " +
+    "img-src 'self' data:; font-src 'self' data:; connect-src 'self'; " +
+    "frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+);
+if (!auth.authorized) Astro.response.status = auth.status;
+// Escape `<` so spec text can never break out of the JSON script element.
+const specJson = JSON.stringify(spec).replace(/</g, "\\u003c");
+---
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex, nofollow" />
+    <title>Collections API docs</title>
+    {auth.authorized && <style set:html={scalarCss}></style>}
+  </head>
+  <body>
+    {auth.authorized ? (
+      <div id="api-docs-app"></div>
+    ) : (
+      <main>
+        <h1>Collections API docs</h1>
+        <p>{auth.message}</p>
+      </main>
+    )}
+    {auth.authorized && (
+      <script type="application/json" id="api-docs-spec" is:inline set:html={specJson}></script>
+    )}
+    {auth.authorized && (
+      <script>
+        const mount = document.getElementById("api-docs-app");
+        const specElement = document.getElementById("api-docs-spec");
+        if (mount && specElement) {
+          const { createApiReference } = await import("@scalar/api-reference");
+          createApiReference(mount, {
+            content: JSON.parse(specElement.textContent || "{}"),
+            persistAuth: false,
+            telemetry: false,
+            proxyUrl: "",
+            externalUrls: { dashboardUrl: "", registryUrl: "", proxyUrl: "", apiBaseUrl: "" },
+            hideClientButton: true,
+            showDeveloperTools: "never",
+            authentication: {
+              preferredSecurityScheme: ["adminAssertion", "adminSignature"],
+            },
+          });
+        }
+      </script>
+    )}
+  </body>
+</html>
