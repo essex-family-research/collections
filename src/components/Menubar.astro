@@ -54,6 +54,7 @@ const personSvg =
           data-menu="collections"
           aria-haspopup="true"
           aria-expanded="false"
+          aria-controls="mega-collections"
           aria-current="true"
         >
           Collections
@@ -64,6 +65,7 @@ const personSvg =
           data-menu="mysteries"
           aria-haspopup="true"
           aria-expanded="false"
+          aria-controls="mega-mysteries"
         >
           Mysteries
         </button>
@@ -78,6 +80,7 @@ const personSvg =
               data-menu="account"
               aria-haspopup="true"
               aria-expanded="false"
+              aria-controls="mega-account"
               aria-label="Account menu"
             >
               <span class="avatar" set:html={personSvg} />
@@ -100,6 +103,7 @@ const personSvg =
           data-menu="burger"
           aria-haspopup="true"
           aria-expanded="false"
+          aria-controls="mega-burger"
           aria-label="Menu"
         >
           &#9776;
@@ -262,7 +266,12 @@ const personSvg =
       if (!target?.closest("#ef-top")) closeAll();
     });
     document.addEventListener("keydown", (e) => {
-      if (e.key === "Escape") closeAll();
+      if (e.key !== "Escape") return;
+      // Escape closes AND returns focus to the trigger that opened the
+      // panel — dismissal must not drop keyboard focus onto <body> (QA N1).
+      const wasOpen = openName;
+      closeAll();
+      if (wasOpen) triggers.find((t) => t.dataset.menu === wasOpen)?.focus();
     });
   }
 </script>

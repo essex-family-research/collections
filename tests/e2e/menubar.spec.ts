@@ -373,6 +373,15 @@ test("@menubar desktop gaps: brand-to-Home and Community-to-account measured", a
   expect(bc.x).toBe(102);
 });
 
+test("@menubar SSR /wills is no-store (mirrors maps SSR assertion)", async ({ request }) => {
+  // L3 (partial): the SSR shell embeds a per-request member hint, so the
+  // page response must never be cached — same contract maps.spec.ts asserts
+  // for /maps ("page.headers()[cache-control] contains no-store").
+  const res = await request.get("/wills");
+  expect(res.status()).toBe(200);
+  expect(res.headers()["cache-control"] ?? "").toContain("no-store");
+});
+
 test("@menubar screenshots: guest bars, Collections mega blur, mobile burger", async ({ page }) => {
   mkdirSync("test-results/menubar-v11", { recursive: true });
   await mockPages(page);

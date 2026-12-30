@@ -253,6 +253,11 @@ body.menu-open {
   top: 52px;
   left: 0;
   right: 0;
+  /* Short viewports (e.g. 568x320 landscape): cap the panel below the 52px
+     bar and let it scroll vertically so the last burger link (Community)
+     stays reachable instead of being cut off below the fold (QA L4). */
+  max-height: calc(100dvh - 52px);
+  overflow-y: auto;
   background: rgba(251, 251, 253, 0.96);
   backdrop-filter: saturate(180%) blur(24px);
   -webkit-backdrop-filter: saturate(180%) blur(24px);
@@ -269,6 +274,15 @@ body.menu-open {
   opacity: 1;
   visibility: visible;
   transform: none;
+}
+
+/* Reduced motion: the panel slide/fade and the page-behind blur/scale jump
+   straight to their open/closed state (QA N2). */
+@media (prefers-reduced-motion: reduce) {
+  .mega,
+  .page-behind {
+    transition: none;
+  }
 }
 
 .megaInner {
