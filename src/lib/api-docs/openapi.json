@@ -63,7 +63,7 @@
     "/api/docs": {
       "get": {
         "summary": "Scalar API reference (Admin only)",
-        "description": "Admin-grant-only HTML reference. Requires a current ADMIN grant confirmed by studio authorize; EDITOR, member and guest requests are rejected with no spec or bundle reference in the body. Fail-closed 503 when assertion/authorize infrastructure is unavailable.",
+        "description": "Admin-grant-only HTML reference. Requires a current ADMIN grant confirmed by studio authorize; EDITOR, member and guest requests are rejected with a generic HTML page containing no spec or bundle reference. Fail-closed 503 when assertion/authorize infrastructure is unavailable (a request with no assertion is 401 first, as on other Admin routes).",
         "security": [
           {
             "adminAssertion": [],
@@ -82,16 +82,44 @@
             }
           },
           "401": {
-            "$ref": "#/components/responses/Unauthenticated"
+            "description": "Generic HTML sign-in-required page; no spec or bundle reference.",
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "403": {
-            "$ref": "#/components/responses/Forbidden"
+            "description": "Generic HTML forbidden page; no spec or bundle reference.",
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "429": {
-            "$ref": "#/components/responses/RateLimited"
+            "description": "Generic HTML rate-limited page.",
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "503": {
-            "$ref": "#/components/responses/DependencyUnavailable"
+            "description": "Generic HTML unavailable page; fail-closed, no spec bytes.",
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           }
         },
         "tags": [

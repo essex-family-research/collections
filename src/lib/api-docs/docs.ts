@@ -54,7 +54,7 @@ export async function requireDocsAdmin(
     claimNonce,
     authorize: deps.authorize ?? studioAuthorizer(env),
   });
-  if (actor.grant !== "ADMIN" || actor.actorKind !== "USER" || actor.service)
+  if (actor.grant !== "ADMIN" || actor.actorKind !== "USER" || actor.service != null)
     throw forbidden("A current Admin grant is required for the API docs.");
   return actor;
 }

@@ -63,6 +63,10 @@ test("api docs spec: member ticket and EDITOR grant blocked 403, no spec bytes",
   const serviceRes = await docs.docsSpecResponse(
     assertionRequest({ service: "studio" }), env, spec, depsFor("ADMIN"));
   assert.equal(serviceRes.status, 403);
+  // Any service claim presence (even empty) is a service assertion.
+  const emptyServiceRes = await docs.docsSpecResponse(
+    assertionRequest({ service: "" }), env, spec, depsFor("ADMIN"));
+  assert.equal(emptyServiceRes.status, 403);
 });
 
 test("api docs spec: Admin allowed 200, no-store", async () => {
@@ -119,7 +123,7 @@ function routeFiles(dir) {
   for (const name of readdirSync(dir)) {
     const full = join(dir, name);
     if (statSync(full).isDirectory()) out.push(...routeFiles(full));
-    else if (/\.(ts|astro)$/.test(name)) out.push(full);
+    else if (/\.(ts|astro|js|mjs)$/.test(name)) out.push(full);
   }
   return out;
 }
@@ -128,12 +132,12 @@ function realOperations() {
   const ops = new Map();
   for (const file of routeFiles(join(pagesDir, "api"))) {
     let route = "/" + relative(pagesDir, file).replace(/\\/g, "/");
-    route = route.replace(/\.(ts|astro)$/, "").replace(/\/index$/, "");
+    route = route.replace(/\.(ts|astro|js|mjs)$/, "").replace(/\/index$/, "");
     route = route.replace(/\[([^\]]+)\]/g, "{$1}");
     const source = readFileSync(file, "utf8");
     const methods = file.endsWith(".astro")
       ? ["get"]
-      : [...source.matchAll(/^export const (GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\b/gm)]
+      : [...source.matchAll(/^export (?:const|async function|function) (GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\b/gm)]
           .map((m) => m[1].toLowerCase());
     assert.ok(methods.length > 0, `no exported methods found in ${file}`);
     if (!ops.has(route)) ops.set(route, new Set());
