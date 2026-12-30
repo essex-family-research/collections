@@ -4,6 +4,10 @@
 -- One record has many ordered files (assets). Originals live privately in
 -- R2 essex-archives; only the object key is stored here, never exposed.
 
+-- Whole file is one transaction: a failed re-apply leaves no partial
+-- schema behind. (No CREATE INDEX CONCURRENTLY is used.)
+BEGIN;
+
 CREATE SCHEMA IF NOT EXISTS collections;
 REVOKE ALL ON SCHEMA collections FROM PUBLIC;
 
@@ -156,28 +160,29 @@ ALTER TABLE collections.admin_files ADD COLUMN IF NOT EXISTS rights_evidence tex
 ALTER TABLE collections.admin_files ADD COLUMN IF NOT EXISTS rights_actor_id text;
 ALTER TABLE collections.admin_files ADD COLUMN IF NOT EXISTS rights_updated_at timestamptz;
 -- Replace the earlier draft's immediate unique index with the deferrable
--- constraint (add first, then drop the index, so uniqueness never lapses).
+-- constraint. The plain index and the constraint share one name, so the
+-- index must be dropped BEFORE adding the constraint (adding first fails:
+-- relation "admin_files_record_sequence_uidx" already exists). Both steps
+-- run in this single DO block inside the file transaction, so the swap is
+-- atomic and uniqueness never lapses for other sessions. On a fresh
+-- install the constraint already exists and this is a no-op; the index
+-- backing the constraint is never dropped.
 DO $$
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_constraint
                  WHERE conname = 'admin_files_record_sequence_uidx'
                    AND conrelid = 'collections.admin_files'::regclass) THEN
+    IF EXISTS (SELECT 1 FROM pg_class c
+               JOIN pg_namespace n ON n.oid = c.relnamespace
+               WHERE n.nspname = 'collections'
+                 AND c.relname = 'admin_files_record_sequence_uidx'
+                 AND c.relkind = 'i'
+                 AND NOT EXISTS (SELECT 1 FROM pg_constraint k WHERE k.conindid = c.oid)) THEN
+      DROP INDEX collections.admin_files_record_sequence_uidx;
+    END IF;
     ALTER TABLE collections.admin_files
       ADD CONSTRAINT admin_files_record_sequence_uidx
       UNIQUE (record_id, sequence) DEFERRABLE INITIALLY DEFERRED;
-  END IF;
-END $$;
-DO $$
-BEGIN
-  -- Drop only the earlier draft's plain unique index; never the index
-  -- backing the deferrable constraint (same name on a fresh install).
-  IF EXISTS (SELECT 1 FROM pg_class c
-             JOIN pg_namespace n ON n.oid = c.relnamespace
-             WHERE n.nspname = 'collections'
-               AND c.relname = 'admin_files_record_sequence_uidx'
-               AND c.relkind = 'i'
-               AND NOT EXISTS (SELECT 1 FROM pg_constraint k WHERE k.conindid = c.oid)) THEN
-    DROP INDEX collections.admin_files_record_sequence_uidx;
   END IF;
 END $$;
 -- Backfill/reconcile counters from the rows they summarise. Run quiesced
@@ -235,3 +240,5 @@ BEGIN
     EXECUTE 'GRANT EXECUTE ON FUNCTION collections.claim_nonce(text, timestamptz) TO collections_admin';
   END IF;
 END $$;
+
+COMMIT;

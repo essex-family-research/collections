@@ -644,11 +644,16 @@ test("quota/sequence counters + cleanup decrement are in the SQL", async () => {
 test("docx sniff requires OOXML parts; content replay is idempotent", async () => {
   const docxMime = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
   const enc = (s) => new TextEncoder().encode(s);
+  // Real zip local file headers (30-byte fixed part + entry name).
   const zip = (...parts) => {
-    const head = new Uint8Array([0x50, 0x4b, 0x03, 0x04]);
-    const all = [head, ...parts.map(enc)];
-    const out = new Uint8Array(all.reduce((n, p) => n + p.length, 0));
-    let o = 0; for (const p of all) { out.set(p, o); o += p.length; }
+    const chunks = parts.map((name) => {
+      const n = enc(name); const h = new Uint8Array(30 + n.length);
+      h.set([0x50, 0x4b, 0x03, 0x04], 0);
+      h[26] = n.length & 0xff; h[27] = n.length >> 8;
+      h.set(n, 30); return h;
+    });
+    const out = new Uint8Array(chunks.reduce((n, c) => n + c.length, 0));
+    let o = 0; for (const c of chunks) { out.set(c, o); o += c.length; }
     return out;
   };
   assert.equal(uploads.sniffMagic(docxMime,
@@ -656,6 +661,12 @@ test("docx sniff requires OOXML parts; content replay is idempotent", async () =
   assert.equal(uploads.sniffMagic(docxMime, zip("[Content_Types].xml", "xl/workbook.xml")), false);
   assert.equal(uploads.sniffMagic(docxMime, zip("word/document.xml")), false);
   assert.equal(uploads.sniffMagic(docxMime, new Uint8Array([0x50, 0x4b, 0x03, 0x04])), false);
+  // Part names mentioned only inside file contents are not zip entries.
+  const mention = zip("readme.txt");
+  const tail = enc("[Content_Types].xml word/document.xml");
+  const forged = new Uint8Array(mention.length + tail.length);
+  forged.set(mention); forged.set(tail, mention.length);
+  assert.equal(uploads.sniffMagic(docxMime, forged), false);
 
   const jpeg = new Uint8Array([0xff, 0xd8, 0xff, 0xe0]).buffer;
   const sha = await uploads.sha256Hex(jpeg);

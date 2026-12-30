@@ -43,13 +43,28 @@ export interface UploadSession {
 }
 export const UPLOAD_TTL_MS = 60 * 60 * 1000;
 
-function containsAscii(bytes: Uint8Array, needle: string): boolean {
-  const n = needle.length;
-  outer: for (let i = 0; i + n <= bytes.length; i++) {
-    for (let j = 0; j < n; j++) if (bytes[i + j] !== needle.charCodeAt(j)) continue outer;
-    return true;
+/** Entry names from zip central-directory headers (PK 01 02), falling
+ * back to local file headers (PK 03 04). Names inside file *contents*
+ * never count, so a plain zip mentioning the parts is not a DOCX. */
+function zipEntryNames(bytes: Uint8Array): Set<string> {
+  const names = new Set<string>();
+  const dec = new TextDecoder();
+  const u16 = (o: number) => bytes[o] | (bytes[o + 1] << 8);
+  for (let i = 0; i + 46 <= bytes.length; i++) {
+    if (bytes[i] !== 0x50 || bytes[i + 1] !== 0x4b) continue;
+    if (bytes[i + 2] === 0x01 && bytes[i + 3] === 0x02) {
+      const nameLen = u16(i + 28);
+      if (i + 46 + nameLen <= bytes.length) names.add(dec.decode(bytes.subarray(i + 46, i + 46 + nameLen)));
+    }
   }
-  return false;
+  if (names.size === 0) {
+    for (let i = 0; i + 30 <= bytes.length; i++) {
+      if (bytes[i] !== 0x50 || bytes[i + 1] !== 0x4b || bytes[i + 2] !== 0x03 || bytes[i + 3] !== 0x04) continue;
+      const nameLen = u16(i + 26);
+      if (nameLen > 0 && i + 30 + nameLen <= bytes.length) names.add(dec.decode(bytes.subarray(i + 30, i + 30 + nameLen)));
+    }
+  }
+  return names;
 }
 /** Magic-byte sniffing: declared MIME must match actual file signature. */
 export function sniffMagic(mimeType: string, bytes: Uint8Array): boolean {
@@ -58,13 +73,14 @@ export function sniffMagic(mimeType: string, bytes: Uint8Array): boolean {
     case "image/jpeg": return starts(0xff, 0xd8, 0xff);
     case "image/png": return starts(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a);
     case "application/pdf": return starts(0x25, 0x50, 0x44, 0x46, 0x2d); // %PDF-
-    case "application/vnd.openxmlformats-officedocument.wordprocessingml.document":
+    case "application/vnd.openxmlformats-officedocument.wordprocessingml.document": {
       // DOCX is an OOXML zip: PK container alone also matches XLSX/PPTX and
-      // plain zips. Zip local-header entry names are stored uncompressed,
-      // so require the package manifest and the Word document part.
-      return starts(0x50, 0x4b, 0x03, 0x04)
-        && containsAscii(bytes, "[Content_Types].xml")
-        && containsAscii(bytes, "word/document.xml");
+      // plain zips. Require the package manifest and the Word document part
+      // as actual zip entries (central directory / local headers).
+      if (!starts(0x50, 0x4b, 0x03, 0x04)) return false;
+      const entries = zipEntryNames(bytes);
+      return entries.has("[Content_Types].xml") && entries.has("word/document.xml");
+    }
     default: return false;
   }
 }
