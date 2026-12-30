@@ -78,8 +78,9 @@ export function runtimeEnv(locals: unknown): Record<string, unknown> {
 /**
  * Keep the catalogue endpoints closed until member-only auth, distributed
  * edge limits, and release checks are verified. Only the exact string
- * `"true"` enables the service; unset/empty/false (the production default)
- * keeps it closed.
+ * `"true"` enables the service; unset/empty/false keeps it closed
+ * (fail-closed when the var is absent). Config sets `"true"` since Michael
+ * enabled it 2026-12-30.
  */
 export function catalogueEnabled(env: Record<string, unknown>): boolean {
   return env.WILLS_CATALOGUE_ENABLED === "true";

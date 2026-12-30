@@ -314,7 +314,8 @@ test("@maps member thumbnail 403 falls back to placeholder", async ({ page }) =>
 
 /**
  * Non-mocked denial checks against the real preview server (no page.route):
- * catalogue flag/DB are off in preview, so guest blurred preview must 404
+ * no catalogue database URL is configured in preview (flag on since
+ * 2026-12-30, DB secrets absent), so guest blurred preview must 404
  * with no image bytes and guest originals must 401. PRIVATE / VIEW_ONLY
  * member denial needs a seeded DB + member ticket, which preview does not
  * have; those are covered at service level in tests/unit/admin-service.test.mjs

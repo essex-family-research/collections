@@ -27,15 +27,17 @@ Wills database check. These results do not establish production readiness.
    role checks, R2 access, range/HEAD behavior, and same-host routing in the
    owning platform repo. Verify with a real member and anonymous session.
 3. **Cloudflare production setup.** The local bundle dry-run lists `SESSION`,
-   `IMAGES`, and `ASSETS`; it does not establish the Wills Neon binding. Both
-   Wills public APIs return uncached 503 by default, even if a database URL is
-   configured. Keep `WILLS_CATALOGUE_ENABLED` at its `false` default in
-   Production (the endpoints are also member-only: they require a valid
-   platform-signed identity per `docs/wills-identity-contract.md`) until
-   the owner verifies scoped DB read access and private-key denial on dev,
-   distributed public-search rate limits, domain routing, CSP, Workers Builds,
-   and private media access on the target account; then set it to exactly
-   `true` only as part of the separately approved release. The isolate limiter
+   `IMAGES`, and `ASSETS`; it does not establish the Wills Neon binding.
+   `WILLS_CATALOGUE_ENABLED` was set to exactly `true` by Michael on
+   2026-12-30 (dashboard + code agree; rollback = set `false` and
+   redeploy). The endpoints stay member-only (valid platform-signed
+   identity per `docs/wills-identity-contract.md`: guest `401` before any
+   DB lookup) and both Wills public APIs still fail closed uncached `503`
+   until the database URL secrets are placed and the target Neon branch is
+   migrated. The owner must still verify scoped DB read access and
+   private-key denial on dev, distributed public-search rate limits, domain
+   routing, CSP, Workers Builds, and private media access on the target
+   account before the production release. The isolate limiter
    alone is not sufficient for public traffic.
 4. **Delivery gates.** The repository's High/Critical independent QA currently
    fails closed; protected `main`, Auto-Merge, and Cloudflare deployment setup

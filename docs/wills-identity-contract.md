@@ -1,7 +1,8 @@
 # Wills identity contract (platform companion)
 
-Status: pilot, **flag OFF by default** (`WILLS_CATALOGUE_ENABLED=false`).
-Approved by Michael, 2026-12-29. This document is the collections-side
+Status: pilot, **flag ON** (`WILLS_CATALOGUE_ENABLED=true`, enabled by
+Michael 2026-12-30 — dashboard + code agree; rollback = set `"false"` and
+redeploy). Approved by Michael, 2026-12-29. This document is the collections-side
 companion contract for platform identity signing. It does **not** modify any
 platform code; the platform repository implements the signing side against
 this contract and links back here with its own change URL/commit.
@@ -49,9 +50,12 @@ Verification uses WebCrypto HMAC-SHA256 with `COLLECTIONS_IDENTITY_HMAC_SECRET`
 and a constant-time signature comparison. The name is the **same on both
 sides**: the platform signer reads the identical
 `COLLECTIONS_IDENTITY_HMAC_SECRET` (platform signer == collections verifier),
-and the secret serves both Wills and Maps. Its value has not yet been placed
-by Michael, and the switches remain OFF (platform `WILLS_PROXY="off"`,
-collections `WILLS_CATALOGUE_ENABLED` text `"false"`). Every range request
+and the secret serves both Wills and Maps. Its value was placed by Michael
+on both sides (2026-12-30), and both switches are ON (platform
+`WILLS_PROXY="on"`, collections `WILLS_CATALOGUE_ENABLED` text `"true"`).
+Until the database URL secrets are placed and the target Neon branch is
+migrated, guests are blocked `401` before any DB lookup and member requests
+fail closed `503`. Every range request
 re-verifies the identity — nothing is cached across requests or users.
 
 ## Enforcement points
@@ -89,17 +93,24 @@ re-verifies the identity — nothing is cached across requests or users.
 
 | Name | Kind | Notes |
 | --- | --- | --- |
-| `COLLECTIONS_IDENTITY_HMAC_SECRET` | Worker secret | Same name as the platform signer env (platform signer == collections verifier); serves Wills + Maps. Value not yet placed by Michael; never committed, never logged. Unset/absent ⇒ verification fails closed. |
+| `COLLECTIONS_IDENTITY_HMAC_SECRET` | Worker secret | Same name as the platform signer env (platform signer == collections verifier); serves Wills + Maps. Value placed by Michael on both sides 2026-12-30; never committed, never logged. Unset/absent ⇒ verification fails closed. |
 | `WILLS_READER_DATABASE_URL` | Worker secret | Neon login in `collections_reader`: SELECT on the member views + EXECUTE `claim_nonce` only. Unset ⇒ claim fails closed `503`. |
 | `WILLS_MEDIA_DATABASE_URL` | Worker secret | Neon login in `collections_media`: SELECT on the media view, INSERT audit, EXECUTE `claim_nonce` only. Unset ⇒ `503`. |
-| `WILLS_CATALOGUE_ENABLED` | var (text) | Default `"false"` in `cloudflare.config.ts`; only the exact string `"true"` enables the endpoints. |
+| `WILLS_CATALOGUE_ENABLED` | var (text) | Set to `"true"` in `cloudflare.config.ts` (Michael, 2026-12-30); only the exact string `"true"` enables the endpoints. Rollback = set `"false"` and redeploy. |
 | `ARCHIVES` | R2 binding | Bucket `essex-archives`; originals under `wills/` are private; collections reads via the binding only. |
 | `WILLS_DEV_DATABASE_URL` / `WILLS_DEV_BRANCH_ID` | env (scripts only) | Dev write scripts additionally require `--confirm-dev-branch=<branch-id>` and a dev sentinel row (`collections.wills_environment`, seeded by the owner on the dev branch only) binding endpoint host, branch id, and login role; see `scripts/wills/dev-guard.mjs`. |
 
 ## Production gates (owner: Michael)
 
-The pilot ships flag **OFF**. Before setting `WILLS_CATALOGUE_ENABLED=true` in
-Production, the owner must approve, with recorded evidence:
+The flag is **ON** (enabled by Michael 2026-12-30, dashboard + code agree;
+rollback = set `WILLS_CATALOGUE_ENABLED="false"` and redeploy). Still
+pending owner gates: the database URL secrets
+(`WILLS_READER_DATABASE_URL`, `WILLS_MEDIA_DATABASE_URL`,
+`COLLECTIONS_ADMIN_DATABASE_URL`) are not placed and the production Neon
+migration is not applied — until then guests are blocked `401` before any
+DB lookup and member requests fail closed `503`. Before the production
+database migration and release, the owner must approve, with recorded
+evidence:
 
 1. Migrations `002`, `003` (views + `claim_nonce` + sentinel table), then —
    after this code is deployed — `004` (revoke legacy table grants) applied
