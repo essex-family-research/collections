@@ -1,0 +1,268 @@
+---
+// Menubar v11 — the single shared top bar for /wills and /maps, ported
+// exactly from the approved mockup (menubar-v11.html, Michael 2026-12-30).
+//
+// `member` is an SSR HINT only (signature-verified, no nonce claim): API
+// routes re-verify and fail closed; catalogue behaviour is unchanged.
+// Guests honestly get the guest bar (Sign in + Create account).
+//
+// Honest-linking notes (no invented destinations):
+//  - Sign in: /sign-in?returnTo=%2Fwills | %2Fmaps (contracts SIGN_IN_PATH).
+//    contracts.signInUrl() is NOT used because safeReturnPath() only
+//    accepts /wills paths (frozen integrator-owned contract).
+//  - Create account: /wall/signup, Profile: /wall/profile (platform routes).
+//  - Notifications and Sign Out: no verified notifications or sign-out
+//    route exists in collections — both navigate to /community (account
+//    home). Sign Out is a navigation link, NOT a logout action.
+//  - Mysteries mega: only /mysteries is a verified destination, so the
+//    three explore links share it (no unverified anchors).
+//  - Identity claims carry sub+role only: no name/@handle is available,
+//    so the account mega says "Signed in" and never displays `sub`.
+import "../styles/menubar.css";
+
+interface Props {
+  current: "wills" | "maps";
+  member: boolean;
+  returnPath: "/wills" | "/maps";
+}
+
+const { current, member, returnPath } = Astro.props;
+
+const signInHref = `/sign-in?returnTo=${encodeURIComponent(returnPath)}`;
+const personSvg =
+  '<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" focusable="false"><circle cx="12" cy="8" r="4"/><path d="M4.5 20.5c1.6-3.8 4.6-5.5 7.5-5.5s5.9 1.7 7.5 5.5"/></svg>';
+---
+
+<header class="top" id="ef-top">
+  <div class="bar">
+    <div class="barInner">
+      <a class="brand" href="/">
+        <img
+          class="logoImg"
+          src="/wood-logo.png"
+          width="36"
+          height="36"
+          alt="Essex Family Research logo"
+        />
+        <span>Essex Family Research</span>
+      </a>
+      <nav aria-label="Sections">
+        <a href="/">Home</a>
+        <button
+          type="button"
+          class="current"
+          data-menu="collections"
+          aria-haspopup="true"
+          aria-expanded="false"
+          aria-current="true"
+        >
+          Collections
+        </button>
+        <a href="/learning">Learning</a>
+        <button
+          type="button"
+          data-menu="mysteries"
+          aria-haspopup="true"
+          aria-expanded="false"
+        >
+          Mysteries
+        </button>
+        <a href="/community">Community</a>
+      </nav>
+      <div class="account">
+        {
+          member ? (
+            <button
+              type="button"
+              class="avatarBtn"
+              data-menu="account"
+              aria-haspopup="true"
+              aria-expanded="false"
+              aria-label="Account menu"
+            >
+              <span class="avatar" set:html={personSvg} />
+              <span class="tri" />
+            </button>
+          ) : (
+            <>
+              <a class="signin" href={signInHref}>
+                Sign in
+              </a>
+              <a class="cta" href="/wall/signup">
+                Create account
+              </a>
+            </>
+          )
+        }
+        <button
+          type="button"
+          class="burger"
+          data-menu="burger"
+          aria-haspopup="true"
+          aria-expanded="false"
+          aria-label="Menu"
+        >
+          &#9776;
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Collections mega -->
+  <section class="mega" id="mega-collections">
+    <div class="megaInner">
+      <div>
+        <p class="kicker">Explore Collections</p>
+        <a class="big" href="/maps" aria-current={current === "maps" ? "page" : undefined}
+          >Maps</a
+        >
+        <a class="big" href="/wills" aria-current={current === "wills" ? "page" : undefined}
+          >Wills</a
+        >
+      </div>
+      <div class="small">
+        <p class="kicker">Browse</p>
+        <a href="/wills">Wills catalogue</a>
+        <a href="/maps">Maps catalogue</a>
+      </div>
+      <div class="small">
+        <p class="kicker">More from Collections</p>
+        <a href="/learning">Learning</a>
+        <a href="/community">Community</a>
+      </div>
+    </div>
+  </section>
+
+  <!-- Mysteries mega (only /mysteries is a verified destination) -->
+  <section class="mega" id="mega-mysteries">
+    <div class="megaInner">
+      <div>
+        <p class="kicker">Explore Mysteries</p>
+        <a class="big" href="/mysteries">Core Parishes</a>
+        <a class="big" href="/mysteries">Ring Project</a>
+        <a class="big" href="/mysteries">All Mysteries</a>
+      </div>
+      <div class="small">
+        <p class="kicker">Browse</p>
+        <a href="/learning">Learning</a>
+      </div>
+      <div class="small">
+        <p class="kicker">More from Mysteries</p>
+        <a href="/community">Community</a>
+      </div>
+    </div>
+  </section>
+
+  <!-- Account mega (members only) -->
+  {
+    member && (
+      <section class="mega" id="mega-account">
+        <div class="megaInner">
+          <div>
+            <p class="kicker">Account</p>
+            <span class="big">Your account</span>
+            <p class="handle">Signed in</p>
+          </div>
+          <div class="small">
+            <p class="kicker">Your account</p>
+            <a href="/community">Notifications ›</a>
+            <a href="/wall/profile">Profile</a>
+          </div>
+          <div class="small">
+            <p class="kicker">Session</p>
+            <a href="/community">Sign Out</a>
+          </div>
+        </div>
+      </section>
+    )
+  }
+
+  <!-- Mobile burger panel: same frosted mega style, stacked big links -->
+  <section class="mega" id="mega-burger">
+    <div class="megaInner">
+      <div>
+        <a class="big" href="/">Home</a>
+        <a class="big" href="/maps">Maps</a>
+        <a class="big" href="/wills">Wills</a>
+        <a class="big" href="/learning">Learning</a>
+        <a class="big" href="/mysteries">Mysteries</a>
+        <a class="big" href="/community">Community</a>
+      </div>
+    </div>
+  </section>
+</header>
+
+<script>
+  // Dropdown behaviour, exactly per the approved mockup: hover opens
+  // (hover-capable pointers only), click toggles, mouseleave on the header
+  // closes, outside click closes, Escape closes, only one panel open at a
+  // time, aria-expanded tracks state. Hover opens only the nav menus
+  // (Collections / Mysteries); the account avatar and burger are
+  // click/tap-only. Burger and avatar exclude hover by trigger placement.
+  const top = document.getElementById("ef-top");
+  if (top) {
+    const triggers = Array.from(
+      top.querySelectorAll<HTMLElement>("[data-menu]"),
+    );
+    const panels = Array.from(top.querySelectorAll<HTMLElement>(".mega"));
+    let openName: string | null = null;
+    const canHover = () => window.matchMedia("(hover:hover)").matches;
+
+    const setExpanded = (name: string | null) => {
+      for (const t of triggers)
+        t.setAttribute("aria-expanded", String(t.dataset.menu === name));
+    };
+
+    // `menu-open` goes on <html> too: html-level overflow-x:clip is what
+    // keeps the scale(1.04) page blur from creating a horizontal scrollbar.
+    const setMenuOpen = (open: boolean) => {
+      document.body.classList.toggle("menu-open", open);
+      document.documentElement.classList.toggle("menu-open", open);
+    };
+
+    const closeAll = () => {
+      for (const p of panels) p.classList.remove("open");
+      setMenuOpen(false);
+      openName = null;
+      setExpanded(null);
+    };
+
+    const openMenu = (name: string) => {
+      const panel = document.getElementById(`mega-${name}`);
+      if (!panel) return;
+      if (openName === name) {
+        closeAll();
+        return;
+      }
+      closeAll();
+      panel.classList.add("open");
+      setMenuOpen(true);
+      openName = name;
+      setExpanded(name);
+    };
+
+    for (const t of triggers) {
+      const name = t.dataset.menu ?? "";
+      if (t.closest("nav")) {
+        t.addEventListener("mouseenter", () => {
+          if (canHover() && openName !== name) openMenu(name);
+        });
+      }
+      t.addEventListener("click", (e) => {
+        e.stopPropagation();
+        openMenu(name);
+      });
+    }
+
+    top.addEventListener("mouseleave", () => {
+      if (canHover()) closeAll();
+    });
+    document.addEventListener("click", (e) => {
+      const target = e.target as HTMLElement | null;
+      if (!target?.closest("#ef-top")) closeAll();
+    });
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") closeAll();
+    });
+  }
+</script>
