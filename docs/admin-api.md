@@ -16,7 +16,7 @@ production).
 | `COLLECTIONS_ADMIN_DATABASE_URL` | Neon login in `collections_admin` role (migration `migrations/archive/001_admin_catalogue.sql`, **not applied to production**) | Admin/public metadata `503`; blurred preview `404` no bytes |
 | `COLLECTIONS_ADMIN_ASSERTION_SECRET` | HMAC secret for platform-minted Admin assertions. **Value parity: this value must be exactly the same shared secret as the platform's `ADMIN_ASSERTION_HMAC_SECRET`** (same value, different env names per repo; rotate both together) | Assertion present ⇒ `503`; absent ⇒ `401` |
 | `COLLECTIONS_AUTO_PUBLISH_ENABLED` | Muse auto-publish switch | Absent/anything but `true` ⇒ Muse publish `403` (OFF) |
-| `STUDIO` service binding, or `STUDIO_AUTHORIZE_URL` + `STUDIO_SERVICE_CREDENTIAL` | Studio current-grant check `POST /api/admin/authorize` on **every** Admin request | `503`, no write |
+| `STUDIO` service binding (declared in `cloudflare.config.ts` → Worker `editorial-studio-preview`), or `STUDIO_AUTHORIZE_URL`; `STUDIO_SERVICE_CREDENTIAL` is **always** required (binding and URL paths) and sent as header `x-internal-secret` — value parity with studio's `INTERNAL_BINDING_SECRET` (same shared value, different env names; rotate together) | Studio current-grant check `POST /api/admin/authorize` on **every** Admin request | Credential absent or shorter than 16 chars ⇒ `503`, no write (fail-closed before any call) |
 | `ARCHIVES` R2 binding (exists) | Private originals + blurred derivatives | Upload/media `503` |
 | `COLLECTIONS_IDENTITY_HMAC_SECRET` (value placed by Michael 2026-12-30) | Member ticket for Map originals and Wills; same name as the platform signer env (platform signer == collections verifier) | Absent ⇒ fail closed; guest/member file `401` |
 

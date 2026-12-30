@@ -21,6 +21,12 @@ export default defineConfig({
 			// 503 until the database URL secrets are placed and the target
 			// Neon branch is migrated.
 			WILLS_CATALOGUE_ENABLED: bindings.text("true"),
+			// Current studio Worker (same target platform binds:
+			// editorial-studio-preview). POST /api/admin/authorize still
+			// requires the x-internal-secret header on this binding; retarget
+			// the binding AND rotate STUDIO_SERVICE_CREDENTIAL together at
+			// studio production cutover.
+			STUDIO: bindings.worker({ worker: "editorial-studio-preview" }),
 		},
 		observability: {
 			enabled: true,
