@@ -9,6 +9,9 @@ export default defineConfig({
 		entrypoint,
 		env: {
 			ASSETS: bindings.assets(),
+			// Matches the existing production SESSION KV namespace (Astro adapter
+			// session storage) so cf deploy does not drop the binding.
+			SESSION: bindings.kv({ id: "b4baa3570f6744e08c7797c8f8c70f4b" }),
 			// Private Wills originals bucket (pilot: see docs/wills-identity-contract.md).
 			ARCHIVES: bindings.r2({ name: "essex-archives" }),
 			// Enabled by Michael 2026-12-30 (dashboard + code now agree);
