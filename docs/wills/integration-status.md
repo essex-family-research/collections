@@ -20,12 +20,12 @@ Wills database check. These results do not establish production readiness.
    nonce replay rejection. Run the 50 golden queries and 10k-row benchmark
    with EXPLAIN; record p50, p95, environment and query plans. A skipped DB
    test is a blocker, not a pass.
-2. **Platform companion change.** Current platform main serves `/wall/login`
-   and redirects successful login to `/wall/profile` or `/community`; it has no
-   Wills `returnTo` flow. Collections' `/sign-in?returnTo=...` is provisional.
-   Agree and implement an allowlisted return contract, protected PDF route,
-   role checks, R2 access, range/HEAD behavior, and same-host routing in the
-   owning platform repo. Verify with a real member and anonymous session.
+2. **Platform companion change.** Implemented: platform `WILLS_PROXY="on"`
+   (Michael, 2026-12-30) proxies same-host `/wills/` + `/api/wills/*` and
+   guest `/wills/` redirects to sign-in with `returnTo=/wills/` (verified
+   live on preview). Still to verify with a real member session: signed
+   identity end to end, protected PDF route, role checks, R2 access, and
+   range/HEAD behavior once the database URL secrets are placed.
 3. **Cloudflare production setup.** The local bundle dry-run lists `SESSION`,
    `IMAGES`, and `ASSETS`; it does not establish the Wills Neon binding.
    `WILLS_CATALOGUE_ENABLED` was set to exactly `true` by Michael on

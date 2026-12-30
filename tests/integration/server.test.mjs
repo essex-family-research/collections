@@ -43,7 +43,7 @@ before(
       ["run", "preview", "--", "--ignore-lock", "--port", "44321"],
       {
         cwd: repoRoot,
-        env: { ...process.env, WILLS_CATALOGUE_ENABLED: "" },
+        env: { ...process.env },
         stdio: ["ignore", "pipe", "pipe"],
         detached: true,
       },
@@ -104,15 +104,18 @@ test("GET / serves the home page as HTML", async () => {
   assert.match(html, /<\/html>/i);
 });
 
-test("Wills APIs fail closed until distributed edge limits are ready", async () => {
+test("Wills APIs block guests 401 before any DB lookup (flag on)", async () => {
+  // Catalogue flag enabled by Michael 2026-12-30 (cloudflare.config.ts
+  // "true"): an unsigned guest request must be rejected 401 before input
+  // parsing or any database lookup, never served catalogue data.
   for (const route of ["/api/wills/search", "/api/wills/facets"]) {
     const res = await fetch(`${BASE}${route}`);
-    assert.equal(res.status, 503, `${route} must not query the DB by default`);
+    assert.equal(res.status, 401, `${route} must block guests before the DB`);
     assert.equal(res.headers.get("cache-control"), "no-store");
     assert.deepEqual(await res.json(), {
       error: {
-        code: "service_unavailable",
-        message: "Search is temporarily unavailable.",
+        code: "unauthorized",
+        message: "Member sign-in is required.",
       },
     });
   }

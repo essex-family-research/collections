@@ -136,8 +136,9 @@ publish returns the full record.
   and cost are **unverified** until a preview deploy with a real
   rights-evidenced Map; if the binding is absent and no derivative is
   stored, the route 404s and the card placeholder shows.
-- Production migration, Neon writer login, assertion secret, studio binding
-  and switch enablement are Michael's gates; dev/preview DB verification of
+- Production migration, database URL secrets, Neon writer login and studio
+  binding are Michael's gates (switches were enabled by Michael 2026-12-30;
+  assertion/identity secrets placed); dev/preview DB verification of
   the migration is still required before merge. The CTE statements have not
   run against real Postgres yet: on a disposable dev branch verify
   migration apply + re-apply (counters backfill, deferrable sequence
