@@ -1,101 +1,53 @@
 # Spec Delta
-
 ## Purpose
-
-Lets a trusted Muse.AI integration ingest Maps and Wills from the connected Google Drive, preserve research provenance and publish only records that meet explicit quality rules.
-
+Muse ingests multi-asset Will and Map records with evidence, rights and controlled publication across three sources.
 ## ADDED Requirements
-
-### Requirement: Trusted and idempotent submission
-The system SHALL accept file and metadata submissions only from an authorized integration and SHALL match retries by source identity and content checksum without creating duplicate published records.
-
-#### Scenario: Unauthorized submission
-- **WHEN** a caller without integration authorization submits a record
-- **THEN** the service rejects it without storing or publishing the file
-
-#### Scenario: Repeated Drive file
-- **WHEN** Muse.AI submits the same Drive file and checksum again
-- **THEN** the existing ingestion record is returned without a duplicate catalogue entry
-
-#### Scenario: File changed at same source ID
-- **WHEN** the checksum changes for a known Drive file
-- **THEN** a new version enters validation without silently replacing a published original
-
-#### Scenario: Request key reused for different content
-- **WHEN** an idempotency key is reused with a different source ID or checksum
-- **THEN** the service rejects the conflicting submission without changing the prior result
-
-### Requirement: Bounded intake
-The system SHALL enforce per-integration request, byte and concurrency limits with explicit errors and without publishing partially uploaded files.
-
-#### Scenario: Upload exceeds size limit
-- **WHEN** an authorized upload exceeds its allowed size
-- **THEN** the service returns a size error and publishes no record
-
-#### Scenario: Upload quota exceeded
-- **WHEN** an integration exceeds its configured request or concurrency quota
-- **THEN** the service returns a retryable rate-limit error
-
-#### Scenario: Partial private upload
-- **WHEN** private object upload fails before integrity verification
-- **THEN** no public record is created and the same source version can be retried safely
-
-### Requirement: Private original storage
-The system SHALL store Map and Will originals in their designated private archive locations and SHALL exclude direct object URLs and keys from public catalogue responses.
-
-#### Scenario: Map original uploaded
-- **WHEN** an authorized Map upload completes
-- **THEN** its original is stored under private `essex-archives/maps/` and anonymous direct access to it is denied
-
-#### Scenario: Will original uploaded
-- **WHEN** an authorized Will upload completes
-- **THEN** its original is stored under private `essex-archives/wills/` and anonymous direct access to it is denied
-
-### Requirement: Field-level provenance
-The system SHALL retain each submitted metadata field's value, evidence link or inference marker, confidence and review history.
-
-#### Scenario: Broad research and inference
-- **WHEN** Muse.AI proposes an optional value inferred from web research
-- **THEN** the value is stored as inferred and, if published, displayed as estimated
-
-#### Scenario: Conflicting sources
-- **WHEN** sources disagree on a file's identity
-- **THEN** the record enters review with the conflicting evidence available
-
-### Requirement: Conditional automatic publication
-The system SHALL automatically publish a Map or Will only after file integrity, stable identity, duplicate and required metadata checks pass. Identity-critical fields MUST have supporting evidence; inferred identity alone MUST NOT qualify.
-
-#### Scenario: Eligible record
-- **WHEN** a submitted file passes all publication checks
-- **THEN** the corresponding public catalogue includes its approved metadata and member-only media remains protected
-
-#### Scenario: Unverified identity
-- **WHEN** an archive reference or other identity-critical field is inferred without evidence
-- **THEN** the record remains unpublished in review
-
-#### Scenario: Duplicate candidate
-- **WHEN** a new source appears to describe an existing published item ambiguously
-- **THEN** the system holds it for review rather than merging or publishing automatically
-
-#### Scenario: Automatic publication disabled
-- **WHEN** the publication switch is off and an otherwise eligible record is submitted
-- **THEN** the record remains unpublished until publishing is enabled and eligibility is rechecked
-
-### Requirement: Review and correction
-The system SHALL expose unpublished records and validation reasons to authorized reviewers and SHALL preserve an audit trail of publication and corrections.
-
-#### Scenario: Reviewer resolves a conflict
-- **WHEN** an authorized reviewer supplies verified identity evidence and approves the record
-- **THEN** it can enter the published catalogue with the decision recorded
-
-#### Scenario: Public visitor searches pending record
-- **WHEN** a visitor searches for an unpublished ingestion record
-- **THEN** it is absent from public results and counts
-
-#### Scenario: Agent resubmits reviewer-corrected field
-- **WHEN** Muse.AI resubmits a value that conflicts with a reviewer-approved correction
-- **THEN** the approved value is retained and the conflict is queued for review with an audit event
-
-#### Scenario: Member attempts review
-- **WHEN** a signed-in member without `OWNER` role requests a pending record or review mutation
-- **THEN** the request is denied without disclosing draft metadata or evidence
+### Requirement: Multi-asset identity and idempotency
+The system SHALL distinguish stable record identity from ordered asset versions and SHALL never overwrite published bytes on a changed checksum.
+#### Scenario: Robson multi-page Will
+- **WHEN** a manifest links multiple ordered scan pages and a PDF to one evidenced Will
+- **THEN** one record contains the ordered assets, each checksum tracked separately
+#### Scenario: Cross-source duplicate
+- **WHEN** a Drive asset and bulk R2 PDF plausibly describe one record without conclusive identity
+- **THEN** the candidate enters review rather than creating or merging a published duplicate
+#### Scenario: Changed bytes and key reuse
+- **WHEN** a known source locator has a new checksum or an idempotency key is reused for another payload
+- **THEN** bytes stage as a new version without replacing published bytes, or conflicting key reuse returns 409
+### Requirement: Three-source manifest
+The system SHALL accept the same versioned record/asset/evidence manifest for Muse's Drive, bulk R2 and chat-file sources, using source-agnostic record identity.
+#### Scenario: Bulk PDF batch
+- **WHEN** Muse manifests PDFs already staged in private R2
+- **THEN** verified checksums attach them to records without browser or chat transfer
+#### Scenario: Invalid manifest
+- **WHEN** a manifest lacks a supported version, source locator, checksum or record identity
+- **THEN** it is rejected without publication
+### Requirement: Research before review
+The system SHALL record OCR/extraction, web/document evidence, field status verified/estimated/unknown and conflicts before deciding publication.
+#### Scenario: Ambiguous file
+- **WHEN** a file name does not identify its record
+- **THEN** Muse researches contents and sources before queueing an unresolved case with evidence and proposal
+#### Scenario: Unsupported claim
+- **WHEN** a licence, reference, identity or credit has no evidence
+- **THEN** the field remains unknown rather than being invented
+### Requirement: Conditional publication and asset rights
+The system SHALL require integrity, dedupe clearance, evidenced identity, per-asset rights and an enabled switch for auto-publication; unknown file rights block download independently of published metadata.
+#### Scenario: Eligible Will
+- **WHEN** a Will has evidenced testator name and place plus evidenced year or documented unknown, no conflict and switch ON
+- **THEN** metadata may publish and only rights-allowed assets may be downloaded
+#### Scenario: Eligible Map
+- **WHEN** a Map has evidenced title/place, no conflict and switch ON
+- **THEN** metadata may publish and only rights-allowed assets may be downloaded
+#### Scenario: Conflict or switch OFF
+- **WHEN** identity sources conflict or the relevant switch is OFF
+- **THEN** auto-publication does not occur and the reason is recorded
+#### Scenario: Letterhead contact data
+- **WHEN** a DOCX transcript contains personal contact details
+- **THEN** its original remains held until a reviewed redacted derivative can be served
+### Requirement: Private originals and recoverability
+The system SHALL store originals under private `essex-archives/maps/` or `wills/`, track OCR/derivatives and reconcile partial/orphan objects.
+#### Scenario: Partial upload
+- **WHEN** a staged transfer fails checksum completion
+- **THEN** no published asset points to it and retry is idempotent
+#### Scenario: Orphan object
+- **WHEN** reconciliation finds an R2 object without a valid catalogue reference
+- **THEN** it is quarantined and audited under retention rules, without public exposure
