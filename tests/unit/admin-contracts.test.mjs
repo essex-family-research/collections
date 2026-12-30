@@ -123,3 +123,32 @@ test("upload stage byteLength bounded below", () => {
   const ok = { fileName: "sample.pdf", mimeType: "application/pdf", byteLength: 100, sha256: "a".repeat(64) };
   assert.throws(() => C.validateUploadStage({ ...ok, byteLength: 0 }), (e) => e.status === 422);
 });
+
+test("JSON body is bounded: oversize 413, normal object parses", async () => {
+  const big = new Request("https://x.test/api/admin/maps", {
+    method: "POST", body: JSON.stringify({ pad: "x".repeat(200 * 1024) }),
+    headers: { "content-type": "application/json" },
+  });
+  await assert.rejects(C.parseJsonBody(big), (e) => e.status === 413);
+  const ok = new Request("https://x.test/api/admin/maps", {
+    method: "POST", body: JSON.stringify({ a: 1 }),
+    headers: { "content-type": "application/json" },
+  });
+  assert.deepEqual(await C.parseJsonBody(ok), { a: 1 });
+  const bad = new Request("https://x.test/", { method: "POST", body: "not json" });
+  await assert.rejects(C.parseJsonBody(bad), (e) => e.status === 400);
+});
+
+test("file rights patch: allowed requires evidence, unknown clears it", () => {
+  assert.throws(() => C.validateFileRightsPatch({ rightsStatus: "allowed" }),
+    (e) => e.status === 422 && e.details.field === "rightsEvidence");
+  assert.throws(() => C.validateFileRightsPatch({ rightsStatus: "allowed", rightsEvidence: "ok" }),
+    /at least 10/);
+  const ok = C.validateFileRightsPatch(
+    { rightsStatus: "allowed", rightsEvidence: "ERO licence note 2026", reason: "checked" });
+  assert.deepEqual(ok, { rightsStatus: "allowed", rightsEvidence: "ERO licence note 2026", reason: "checked" });
+  assert.equal(C.validateFileRightsPatch({ rightsStatus: "unknown", rightsEvidence: "old note here" })
+    .rightsEvidence, null);
+  assert.throws(() => C.validateFileRightsPatch({ rightsStatus: "maybe" }), (e) => e.status === 422);
+  assert.throws(() => C.validateFileRightsPatch({ rightsStatus: "restricted", bogus: 1 }), /Unknown field/);
+});

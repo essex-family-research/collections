@@ -21,6 +21,12 @@ CREATE TABLE IF NOT EXISTS collections.admin_records (
   public_display_rights text NOT NULL DEFAULT 'UNKNOWN'
     CHECK (public_display_rights IN ('EVIDENCED','UNKNOWN','RESTRICTED')),
   public_display_evidence text,
+  -- Atomic counters (single-row UPDATE rechecked after lock waits, unlike
+  -- aggregate subqueries on the statement snapshot): reserved_bytes =
+  -- file bytes + STAGED/UPLOADED upload bytes (100 MiB record quota);
+  -- next_file_sequence hands out unique file sequences at complete.
+  reserved_bytes bigint NOT NULL DEFAULT 0 CHECK (reserved_bytes >= 0),
+  next_file_sequence integer NOT NULL DEFAULT 0 CHECK (next_file_sequence >= 0),
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now(),
   deleted_at timestamptz
@@ -48,13 +54,21 @@ CREATE TABLE IF NOT EXISTS collections.admin_files (
   r2_key text NOT NULL,
   rights_status text NOT NULL DEFAULT 'unknown'
     CHECK (rights_status IN ('allowed','restricted','unknown')),
+  -- Evidence recorded when rights_status is set via the Admin file-rights
+  -- PATCH ('allowed' requires it; never inferred from age/filename).
+  rights_evidence text,
+  rights_actor_id text,
+  rights_updated_at timestamptz,
   sequence integer NOT NULL DEFAULT 0,
-  created_at timestamptz NOT NULL DEFAULT now()
+  created_at timestamptz NOT NULL DEFAULT now(),
+  -- DEFERRABLE so a fileIds reorder that swaps two sequences is checked
+  -- at commit, not per row mid-UPDATE (immediate unique index would
+  -- raise 23505 on a swap).
+  CONSTRAINT admin_files_record_sequence_uidx
+    UNIQUE (record_id, sequence) DEFERRABLE INITIALLY DEFERRED
 );
 CREATE INDEX IF NOT EXISTS admin_files_record_idx
   ON collections.admin_files (record_id, sequence, created_at, id);
-CREATE UNIQUE INDEX IF NOT EXISTS admin_files_record_sequence_uidx
-  ON collections.admin_files (record_id, sequence);
 
 CREATE TABLE IF NOT EXISTS collections.admin_uploads (
   id uuid PRIMARY KEY,
@@ -134,6 +148,49 @@ ALTER TABLE collections.admin_idempotency ALTER COLUMN response_status DROP NOT 
 ALTER TABLE collections.admin_idempotency ALTER COLUMN response_body DROP NOT NULL;
 ALTER TABLE collections.admin_audit ADD COLUMN IF NOT EXISTS before_state jsonb;
 ALTER TABLE collections.admin_audit ADD COLUMN IF NOT EXISTS after_state jsonb;
+ALTER TABLE collections.admin_records
+  ADD COLUMN IF NOT EXISTS reserved_bytes bigint NOT NULL DEFAULT 0 CHECK (reserved_bytes >= 0);
+ALTER TABLE collections.admin_records
+  ADD COLUMN IF NOT EXISTS next_file_sequence integer NOT NULL DEFAULT 0 CHECK (next_file_sequence >= 0);
+ALTER TABLE collections.admin_files ADD COLUMN IF NOT EXISTS rights_evidence text;
+ALTER TABLE collections.admin_files ADD COLUMN IF NOT EXISTS rights_actor_id text;
+ALTER TABLE collections.admin_files ADD COLUMN IF NOT EXISTS rights_updated_at timestamptz;
+-- Replace the earlier draft's immediate unique index with the deferrable
+-- constraint (add first, then drop the index, so uniqueness never lapses).
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint
+                 WHERE conname = 'admin_files_record_sequence_uidx'
+                   AND conrelid = 'collections.admin_files'::regclass) THEN
+    ALTER TABLE collections.admin_files
+      ADD CONSTRAINT admin_files_record_sequence_uidx
+      UNIQUE (record_id, sequence) DEFERRABLE INITIALLY DEFERRED;
+  END IF;
+END $$;
+DO $$
+BEGIN
+  -- Drop only the earlier draft's plain unique index; never the index
+  -- backing the deferrable constraint (same name on a fresh install).
+  IF EXISTS (SELECT 1 FROM pg_class c
+             JOIN pg_namespace n ON n.oid = c.relnamespace
+             WHERE n.nspname = 'collections'
+               AND c.relname = 'admin_files_record_sequence_uidx'
+               AND c.relkind = 'i'
+               AND NOT EXISTS (SELECT 1 FROM pg_constraint k WHERE k.conindid = c.oid)) THEN
+    DROP INDEX collections.admin_files_record_sequence_uidx;
+  END IF;
+END $$;
+-- Backfill/reconcile counters from the rows they summarise. Run quiesced
+-- (no concurrent Admin writes) when re-applying on a branch with data.
+UPDATE collections.admin_records r SET
+  reserved_bytes =
+    COALESCE((SELECT sum(byte_length) FROM collections.admin_files f
+              WHERE f.record_id = r.id), 0)
+    + COALESCE((SELECT sum(byte_length) FROM collections.admin_uploads u
+                WHERE u.record_id = r.id AND u.status IN ('STAGED','UPLOADED')), 0),
+  next_file_sequence = GREATEST(r.next_file_sequence,
+    COALESCE((SELECT max(sequence) + 1 FROM collections.admin_files f
+              WHERE f.record_id = r.id), 0));
 DO $$
 BEGIN
   ALTER TABLE collections.admin_audit DROP CONSTRAINT IF EXISTS admin_audit_outcome_check;
@@ -165,6 +222,10 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON collections.admin_uploads TO collections
 GRANT SELECT, INSERT, UPDATE, DELETE ON collections.admin_idempotency TO collections_admin;
 GRANT SELECT, INSERT ON collections.admin_operations TO collections_admin;
 GRANT INSERT ON collections.admin_audit TO collections_admin;
+-- Mutation statements use INSERT ... RETURNING id on the audit CTE, which
+-- requires SELECT privilege on the returned column. Column-level only:
+-- the writer still cannot read audit contents.
+GRANT SELECT (id) ON collections.admin_audit TO collections_admin;
 
 -- Admin/member nonce claims reuse collections.claim_nonce (wills migration 003).
 DO $$

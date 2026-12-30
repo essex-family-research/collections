@@ -8,8 +8,21 @@
  * Atomicity: stage quota, content claim and complete are each a single
  * SQL statement (one transaction) including their audit row where noted,
  * so concurrent requests cannot both pass quota/version/expiry checks.
- * Content is claimed in DB (STAGED -> UPLOADED, version+expiry checked)
- * BEFORE any R2 write, and an UPLOADED upload can never be overwritten.
+ * Quota and file sequence use atomic counters on the record row
+ * (reserved_bytes / next_file_sequence): a single-row UPDATE ... WHERE
+ * counter + n <= limit is rechecked against the newest committed row
+ * after any lock wait (READ COMMITTED EvalPlanQual), unlike an aggregate
+ * subquery, which reads the statement-start snapshot and would let two
+ * concurrent stages/completes both pass. reserved_bytes counts files +
+ * STAGED/UPLOADED uploads; it is incremented at stage, unchanged at
+ * complete (staged -> file), and decremented atomically when an upload
+ * expires. Expired reservations are released by cleanup (awaited,
+ * record-scoped, before staging), so an uncleaned expired upload can only
+ * cause a retryable false quota rejection, never an over-admission.
+ * Content is claimed in DB (STAGED -> UPLOADED, version+expiry checked,
+ * audit row in the same statement) BEFORE any R2 write; an UPLOADED
+ * upload can never be overwritten with different bytes, but an identical
+ * retry is an idempotent replay (and re-puts if the object is missing).
  */
 import {
   AdminError, MAX_FILE_BYTES, MAX_RECORD_BYTES, invalidInput, notFound,
@@ -30,6 +43,14 @@ export interface UploadSession {
 }
 export const UPLOAD_TTL_MS = 60 * 60 * 1000;
 
+function containsAscii(bytes: Uint8Array, needle: string): boolean {
+  const n = needle.length;
+  outer: for (let i = 0; i + n <= bytes.length; i++) {
+    for (let j = 0; j < n; j++) if (bytes[i + j] !== needle.charCodeAt(j)) continue outer;
+    return true;
+  }
+  return false;
+}
 /** Magic-byte sniffing: declared MIME must match actual file signature. */
 export function sniffMagic(mimeType: string, bytes: Uint8Array): boolean {
   const starts = (...sig: number[]) => sig.every((b, i) => bytes[i] === b);
@@ -38,7 +59,12 @@ export function sniffMagic(mimeType: string, bytes: Uint8Array): boolean {
     case "image/png": return starts(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a);
     case "application/pdf": return starts(0x25, 0x50, 0x44, 0x46, 0x2d); // %PDF-
     case "application/vnd.openxmlformats-officedocument.wordprocessingml.document":
-      return starts(0x50, 0x4b, 0x03, 0x04); // PK zip container
+      // DOCX is an OOXML zip: PK container alone also matches XLSX/PPTX and
+      // plain zips. Zip local-header entry names are stored uncompressed,
+      // so require the package manifest and the Word document part.
+      return starts(0x50, 0x4b, 0x03, 0x04)
+        && containsAscii(bytes, "[Content_Types].xml")
+        && containsAscii(bytes, "word/document.xml");
     default: return false;
   }
 }
@@ -102,21 +128,23 @@ export async function stageUpload(
   if (input.byteLength < 1 || input.byteLength > MAX_FILE_BYTES) throw payloadTooLarge();
   const stagingKey = `admin-staging/${record.id}/${uploadId}`;
   const expiresAt = new Date(now.getTime() + UPLOAD_TTL_MS);
-  // Quota check + insert + audit in one statement, serialised per record by
-  // locking the record row: concurrent stages cannot both pass the quota.
+  // Atomic quota counter + insert + audit in one statement. The counter
+  // UPDATE locks the record row; a concurrent stage waits, then its WHERE
+  // is rechecked against the winner's incremented reserved_bytes, so two
+  // stages can never both pass the 100 MiB record quota.
   const rows = await db.query(
-    `WITH rec AS (
-       SELECT id FROM collections.admin_records WHERE id = $2::uuid AND status <> 'DELETED' FOR UPDATE),
+    `WITH quota AS (
+       UPDATE collections.admin_records
+       SET reserved_bytes = reserved_bytes + $5::bigint
+       WHERE id = $2::uuid AND status <> 'DELETED'
+         AND $5::bigint <= ${MAX_FILE_BYTES}
+         AND reserved_bytes + $5::bigint <= ${MAX_RECORD_BYTES}
+       RETURNING id),
      ins AS (
        INSERT INTO collections.admin_uploads
          (id, record_id, version, status, file_name, mime_type, byte_length, sha256, staging_key, actor_id, expires_at)
        SELECT $1::uuid,$2::uuid,1,'STAGED',$3,$4,$5,$6,$7,$8,$9
-       WHERE EXISTS (SELECT 1 FROM rec)
-         AND $5 <= ${MAX_FILE_BYTES}
-         AND (SELECT COALESCE(sum(byte_length),0) FROM collections.admin_files WHERE record_id = $2::uuid)
-           + (SELECT COALESCE(sum(byte_length),0) FROM collections.admin_uploads
-              WHERE record_id = $2::uuid AND status IN ('STAGED','UPLOADED') AND expires_at > now())
-           + $5 <= ${MAX_RECORD_BYTES}
+       WHERE EXISTS (SELECT 1 FROM quota)
        RETURNING ${UPLOAD_COLUMNS}),
      aud AS (
        INSERT INTO collections.admin_audit
@@ -134,14 +162,11 @@ export async function stageUpload(
 
 export async function putUploadContent(
   db: AdminDb, bucket: R2Like, upload: UploadSession, bytes: ArrayBuffer,
-  contentType: string | null, ifMatch: number,
+  contentType: string | null, ifMatch: number, auditInfo?: AuditInfo,
 ): Promise<UploadSession> {
   if (upload.status === "COMPLETE") throw versionConflict(upload.version);
-  if (upload.status === "UPLOADED")
-    throw new AdminError(409, "invalid_status_transition", "Upload content was already received and cannot be overwritten.");
   if (upload.status === "EXPIRED" || Date.parse(upload.expiresAt) <= Date.now())
     throw new AdminError(409, "invalid_status_transition", "This upload has expired; stage it again.");
-  if (ifMatch !== upload.version) throw versionConflict(upload.version);
   if (contentType && contentType.split(";")[0].trim() !== upload.mimeType)
     throw unsupportedMedia("Content-Type does not match the staged file type.");
   if (bytes.byteLength > MAX_FILE_BYTES) throw payloadTooLarge();
@@ -149,13 +174,51 @@ export async function putUploadContent(
     throw invalidInput("Uploaded byte length does not match the staged declaration.", { field: "byteLength" });
   if (!sniffMagic(upload.mimeType, new Uint8Array(bytes)))
     throw unsupportedMedia("File contents do not match the declared file type.");
-  // DB claim first (status/version/expiry rechecked in SQL): only the claim
-  // winner writes to R2, so staged bytes can never be overwritten by a race.
+  if (upload.status === "UPLOADED") {
+    // Idempotent retry / recovery: identical bytes (checksum-verified) can
+    // never overwrite anything. Different bytes are refused. If the claim
+    // committed but the R2 object is missing (crash/compensation failure),
+    // the identical retry re-puts it, so the upload stays completable.
+    if ((await sha256Hex(bytes)) !== upload.sha256)
+      throw new AdminError(409, "invalid_status_transition",
+        "Upload content was already received and cannot be overwritten.");
+    if (ifMatch !== upload.version && ifMatch !== upload.version - 1)
+      throw versionConflict(upload.version);
+    const existing = await bucket.get(upload.stagingKey).catch(() => null);
+    if (!existing) await bucket.put(upload.stagingKey, bytes);
+    if (auditInfo)
+      await db.query(
+        `INSERT INTO collections.admin_audit
+           (actor_kind, actor_id, action, target_kind, target_id, outcome, reason, request_id, before_state, after_state)
+         VALUES ($1,$2,$3,$4,$5::uuid,'REPLAY',$6,$7,$8::jsonb,$9::jsonb)`,
+        [auditInfo.actorKind, auditInfo.actorId, auditInfo.action,
+         auditInfo.targetKind ?? null, upload.recordId, auditInfo.reason,
+         auditInfo.requestId,
+         JSON.stringify({ uploadId: upload.id, status: upload.status, version: upload.version }),
+         JSON.stringify({ uploadId: upload.id, status: upload.status, version: upload.version })]);
+    return upload;
+  }
+  if (ifMatch !== upload.version) throw versionConflict(upload.version);
+  // DB claim + audit in ONE statement, before any R2 write: only the claim
+  // winner writes to R2, and the audit row can never be lost after the
+  // bytes land (audit failure rolls the claim back, nothing is stored).
   const claimed = await db.query(
-    `UPDATE collections.admin_uploads SET status = 'UPLOADED', version = version + 1, updated_at = now()
-     WHERE id = $1::uuid AND version = $2 AND status = 'STAGED' AND expires_at > now()
-     RETURNING ${UPLOAD_COLUMNS}`,
-    [upload.id, upload.version]);
+    `WITH upd AS (
+       UPDATE collections.admin_uploads SET status = 'UPLOADED', version = version + 1, updated_at = now()
+       WHERE id = $1::uuid AND version = $2 AND status = 'STAGED' AND expires_at > now()
+       RETURNING ${UPLOAD_COLUMNS}),
+     aud AS (
+       INSERT INTO collections.admin_audit
+         (actor_kind, actor_id, action, target_kind, target_id, outcome, reason, request_id, before_state, after_state)
+       SELECT $3,$4,$5,$6,$7::uuid,'SUCCESS',$8,$9,$10::jsonb,
+         jsonb_build_object('uploadId', upd.id::text, 'status', 'UPLOADED', 'version', upd.version)
+       FROM upd WHERE $3::text IS NOT NULL RETURNING id)
+     SELECT upd.* FROM upd`,
+    [upload.id, upload.version,
+     auditInfo?.actorKind ?? null, auditInfo?.actorId ?? null, auditInfo?.action ?? null,
+     auditInfo?.targetKind ?? null, upload.recordId, auditInfo?.reason ?? null,
+     auditInfo?.requestId ?? null,
+     auditInfo?.before === undefined ? null : JSON.stringify(auditInfo.before)]);
   if (!claimed.length) {
     const current = await getUpload(db, upload.recordId, upload.id);
     if (current && (current.status === "EXPIRED" || Date.parse(current.expiresAt) <= Date.now()))
@@ -166,11 +229,26 @@ export async function putUploadContent(
   try {
     await bucket.put(upload.stagingKey, bytes);
   } catch (error) {
-    // Release the claim so the client can retry content with the new version.
+    // Compensating rollback: release the claim and record NO_EFFECT in the
+    // same statement, so the client can retry content with the new version
+    // and the earlier SUCCESS audit is explained. If compensation itself
+    // fails, the identical-bytes replay above recovers the upload.
     await db.query(
-      `UPDATE collections.admin_uploads SET status = 'STAGED', version = version + 1, updated_at = now()
-       WHERE id = $1::uuid AND version = $2 AND status = 'UPLOADED'`,
-      [upload.id, session.version]).catch(() => []);
+      `WITH upd AS (
+         UPDATE collections.admin_uploads SET status = 'STAGED', version = version + 1, updated_at = now()
+         WHERE id = $1::uuid AND version = $2 AND status = 'UPLOADED'
+         RETURNING id, version),
+       aud AS (
+         INSERT INTO collections.admin_audit
+           (actor_kind, actor_id, action, target_kind, target_id, outcome, reason, request_id, before_state, after_state)
+         SELECT $3,$4,$5,$6,$7::uuid,'NO_EFFECT','content_storage_failed',$8,NULL,
+           jsonb_build_object('uploadId', upd.id::text, 'status', 'STAGED', 'version', upd.version)
+         FROM upd WHERE $3::text IS NOT NULL RETURNING id)
+       SELECT upd.id FROM upd`,
+      [upload.id, session.version,
+       auditInfo?.actorKind ?? null, auditInfo?.actorId ?? null, auditInfo?.action ?? null,
+       auditInfo?.targetKind ?? null, upload.recordId,
+       auditInfo?.requestId ?? null]).catch(() => []);
     throw error;
   }
   return session;
@@ -240,19 +318,27 @@ export async function completeUpload(
          SELECT id FROM collections.admin_uploads
          WHERE id = $1::uuid AND record_id = $2::uuid AND version = $3
            AND status = 'UPLOADED' AND expires_at > now() FOR UPDATE),
+       rec AS (
+         -- Atomic sequence counter on the record row: concurrent completes
+         -- serialise on this UPDATE and each reads the winner's incremented
+         -- counter (an aggregate sequence maximum would read the stale
+         -- statement snapshot and collide on the unique constraint).
+         -- reserved_bytes is unchanged: staged bytes become file bytes.
+         UPDATE collections.admin_records
+         SET version = version + 1, updated_at = now(),
+             next_file_sequence = next_file_sequence + 1
+         WHERE id = $2::uuid AND status <> 'DELETED'
+           AND EXISTS (SELECT 1 FROM locked)
+         RETURNING next_file_sequence - 1 AS seq),
        ins AS (
          INSERT INTO collections.admin_files
            (id, record_id, file_name, mime_type, byte_length, sha256, r2_key, rights_status, sequence)
-         SELECT $4::uuid,$2::uuid,$5,$6,$7,$8,$9,'unknown',
-           (SELECT COALESCE(max(sequence),-1)+1 FROM collections.admin_files WHERE record_id = $2::uuid)
-         WHERE EXISTS (SELECT 1 FROM locked) RETURNING id),
+         SELECT $4::uuid,$2::uuid,$5,$6,$7,$8,$9,'unknown',(SELECT seq FROM rec)
+         WHERE EXISTS (SELECT 1 FROM rec) RETURNING id),
        upd AS (
          UPDATE collections.admin_uploads SET status = 'COMPLETE', file_id = $4::uuid,
            version = version + 1, updated_at = now()
          WHERE id = $1::uuid AND EXISTS (SELECT 1 FROM ins) RETURNING version),
-       rec AS (
-         UPDATE collections.admin_records SET version = version + 1, updated_at = now()
-         WHERE id = $2::uuid AND EXISTS (SELECT 1 FROM upd) RETURNING id),
        aud AS (
          INSERT INTO collections.admin_audit
            (actor_kind, actor_id, action, target_kind, target_id, outcome, reason, request_id, before_state, after_state)
@@ -276,25 +362,45 @@ export async function completeUpload(
       return { id: current.id, version: current.version, status: "COMPLETE", fileId: current.fileId };
     if (current && (current.status === "EXPIRED" || Date.parse(current.expiresAt) <= Date.now()))
       throw new AdminError(409, "invalid_status_transition", "This upload has expired; stage it again.");
+    if (current && current.version === upload.version && current.status === "UPLOADED")
+      throw new AdminError(409, "invalid_status_transition",
+        "This record no longer accepts files.");
     throw versionConflict(current?.version ?? upload.version);
   }
   try { await bucket.delete(upload.stagingKey); } catch { /* staging cleanup is best-effort */ }
   return { id: upload.id, version: Number(rows[0].version), status: "COMPLETE", fileId };
 }
 
-/** Expire + delete staged partials. Bounded; safe to call opportunistically. */
-export async function cleanupExpiredUploads(db: AdminDb, bucket: R2Like, limit = 50): Promise<number> {
+/** Expire + delete staged partials. Bounded; safe to call opportunistically.
+ * The expiry transition and the reserved_bytes decrement are one statement,
+ * so only the cleanup that wins the transition releases quota, exactly once. */
+export async function cleanupExpiredUploads(
+  db: AdminDb, bucket: R2Like, limit = 50, recordId?: string,
+): Promise<number> {
   const rows = await db.query(
     `SELECT id, staging_key AS "stagingKey" FROM collections.admin_uploads
      WHERE status IN ('STAGED','UPLOADED') AND expires_at <= now()
-     ORDER BY expires_at LIMIT $1`, [limit]);
+       AND ($2::uuid IS NULL OR record_id = $2::uuid)
+     ORDER BY expires_at LIMIT $1`, [limit, recordId ?? null]);
+  if (!rows.length) return 0;
   for (const row of rows) {
     try { await bucket.delete(String(row.stagingKey)); } catch { /* keep expiring others */ }
-    await db.query(
-      `UPDATE collections.admin_uploads SET status = 'EXPIRED', version = version + 1, updated_at = now()
-       WHERE id = $1::uuid AND status IN ('STAGED','UPLOADED')`, [String(row.id)]);
   }
-  return rows.length;
+  const done = await db.query(
+    `WITH exp AS (
+       UPDATE collections.admin_uploads
+       SET status = 'EXPIRED', version = version + 1, updated_at = now()
+       WHERE id IN (SELECT value::uuid FROM jsonb_array_elements_text($1::jsonb))
+         AND status IN ('STAGED','UPLOADED') AND expires_at <= now()
+       RETURNING record_id, byte_length),
+     agg AS (SELECT record_id, sum(byte_length) AS total FROM exp GROUP BY record_id),
+     dec AS (
+       UPDATE collections.admin_records r
+       SET reserved_bytes = GREATEST(0, r.reserved_bytes - agg.total)
+       FROM agg WHERE r.id = agg.record_id RETURNING r.id)
+     SELECT count(*)::int AS n FROM exp`,
+    [JSON.stringify(rows.map((r) => String(r.id)))]);
+  return Number(done[0]?.n ?? 0);
 }
 export { notFound };
 export type { RecordKind };

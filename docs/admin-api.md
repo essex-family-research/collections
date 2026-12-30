@@ -48,6 +48,7 @@ authorizes Admin work.
 
 Admin (Admin/Editor assertion): `GET|POST /api/admin/{wills|maps}`,
 `GET|PATCH|DELETE /api/admin/{wills|maps}/{id}`,
+`PATCH /api/admin/{wills|maps}/{id}/files/{fileId}` (file rights, below),
 `POST .../{id}/publish|unpublish`, `POST .../{id}/uploads`,
 `PUT .../{id}/uploads/{uploadId}/content`, `POST .../complete`,
 `POST .../{id}/eligibility`, `GET /api/admin/exports/{wills|maps}?format=csv|json`,
@@ -63,21 +64,51 @@ Member originals: `GET /api/maps/{id}/image`, `GET /api/maps/{id}/download`
 (guest `401`; `PRIVATE` `403`; `VIEW_ONLY` download `403`; file rights not
 `allowed` `403`). Wills PDF route unchanged.
 
+**File rights:** uploaded files start `rightsStatus: "unknown"` and block
+publish/eligibility/member access. Record rights with
+`PATCH /api/admin/{wills|maps}/{id}/files/{fileId}` (`CATALOGUE_WRITE`,
+`If-Match: "v<recordVersion>"`), body
+`{rightsStatus: "allowed"|"restricted"|"unknown", rightsEvidence?, reason?}`.
+`allowed` requires `rightsEvidence` (≥10 chars, licence/source note — never
+inferred); the evidence, actor, record version bump and audit row commit in
+one statement. Response `{id, recordId, rightsStatus, rightsEvidence,
+version}` + `ETag`. Downgrading a published record's file is `409`
+(unpublish first). Admin GET `assets[]` includes `rightsStatus` +
+`rightsEvidence`.
+
 Envelopes `{data}` / `{items,nextCursor}`; errors
 `{error:{code,message,details?},requestId}`; `ETag: "vN"` / `If-Match`
 (missing `428`, stale `409` + `currentVersion`); UUID `Idempotency-Key` on
 create/publish/unpublish/upload stage+complete — the key is atomically
 reserved before the mutation runs (concurrent same-key ⇒ `409` in-progress,
-replay audited `REPLAY`, changed payload `409`); uploads JPG/PNG/PDF/DOCX
-with magic-byte sniffing, bounded streaming read, 25 MiB/file, 100 MiB/record
-atomic quota, DB-claimed content (no `UPLOADED` overwrite), checksum-verified
-atomic complete with expiry recheck, staged partials expire after 1 hour.
+replay audited `REPLAY`, changed payload `409`); a `PENDING` reservation
+leases for 5 minutes, so if the process dies between mutation commit and
+idempotency completion a same-key retry after the lease takes over under
+the mutation's own duplicate/version/status guards (completion itself is
+retried in-process first); `COMPLETE` results replay for 1 day. Admin JSON
+bodies are capped at 128 KiB (`413`). Uploads JPG/PNG/PDF/DOCX
+with magic-byte sniffing (DOCX must be an OOXML zip containing
+`[Content_Types].xml` + `word/document.xml`), bounded streaming read,
+25 MiB/file, 100 MiB/record quota via an atomic `reserved_bytes` counter on
+the record row (incremented at stage, unchanged at complete, decremented
+atomically on expiry — concurrent stages cannot both pass), DB-claimed
+content with the audit row in the claim statement (different bytes can
+never overwrite `UPLOADED`; an identical-bytes retry replays and re-puts a
+missing object), checksum-verified atomic complete with expiry recheck and
+an atomic `next_file_sequence` counter (concurrent completes cannot
+collide), staged partials expire after 1 hour. `fileIds` reorder swaps are
+safe: `(record_id, sequence)` is a deferrable unique constraint checked at
+commit.
 Publish and studio APPROVE re-run eligibility inside the transition
 (HOLD publish ⇒ `409 eligibility_hold` with reasons; HOLD APPROVE ⇒
-`NO_EFFECT`, audited `NO_EFFECT` never `SUCCESS`). Create with a duplicate
-archive+reference ⇒ `409 duplicate_record`; create `fileIds` are validated
+`NO_EFFECT`, audited `NO_EFFECT` never `SUCCESS`). Create **and PATCH**
+with a duplicate archive+reference ⇒ `409 duplicate_record` (pre-check plus
+unique-index `23505` mapping for races); create `fileIds` are validated
 (files attach via uploads); PATCH `fileIds` reorders exactly the record's
-files. Admin GET returns `assets[]` descriptors plus
+files. Guest `q` search matches public DTO fields only (never `about` or
+other admin fields); the Maps page follows `nextCursor` past the first 100.
+Member image/download serve the first rights-`allowed` file in sequence
+order. Admin GET returns `assets[]` descriptors plus
 `publicDisplayRights`/`publicDisplayEvidence` (never R2 keys). Exports accept
 `?format=csv|json&status=ALL|PUBLISHED|DRAFT|NEEDS_REVIEW|UNPUBLISHED`.
 Every mutation audits actor/action/before/after/reason/request ID in the
@@ -94,8 +125,9 @@ publish returns the full record.
 ## Deferred / unverified
 
 - **Blurred derivative generation**: implemented via the Cloudflare Images
-  binding (`IMAGES`, enabled by the Astro adapter per build log) — 320px,
-  blur 250, WebP, `no-store`, rights rechecked per request — with fallback
+  binding (`IMAGES`, enabled by the Astro adapter per build log) — max
+  320px on both axes (`fit: scale-down`), blur 250, WebP, `no-store`,
+  rights rechecked per request — with fallback
   to a pre-generated derivative at private R2 key
   `maps/{id}/blurred-320.webp`. Runtime binding availability, blur strength
   and cost are **unverified** until a preview deploy with a real
@@ -103,7 +135,13 @@ publish returns the full record.
   stored, the route 404s and the card placeholder shows.
 - Production migration, Neon writer login, assertion secret, studio binding
   and switch enablement are Michael's gates; dev/preview DB verification of
-  the migration is still required before merge.
+  the migration is still required before merge. The CTE statements have not
+  run against real Postgres yet: on a disposable dev branch verify
+  migration apply + re-apply (counters backfill, deferrable sequence
+  constraint replacing the draft index, audit `SELECT (id)` grant),
+  concurrent stage quota, concurrent complete sequences, fileIds swap,
+  content claim/audit, file-rights PATCH, idempotency lease takeover, and
+  expiry quota release.
 - Cloudflare request-body/streaming limits for 25 MiB uploads and mobile
   Safari are unverified. Upload content is read with a bounded streaming
   cap (declared length + staged length), but the verified bytes are still

@@ -13,7 +13,8 @@
  *
  * Generation: when the Cloudflare Images binding (`IMAGES`, enabled by the
  * Astro adapter in the build log) is present at runtime, the derivative is
- * generated on the server from the private original (320px, strong blur,
+ * generated on the server from the private original (max 320px on BOTH
+ * axes, scale-down so tall maps are bounded too, strong blur,
  * WebP) and never cached. Otherwise a pre-generated derivative stored by
  * the ingestion pipeline at the private key below is served. If neither is
  * available the route 404s. Runtime availability of the binding and blur
@@ -65,7 +66,7 @@ export async function blurredPreviewResponse(
       const original = image ? await bucket.get(image.r2Key) : null;
       if (original) {
         const result = await images.input(original.body)
-          .transform({ width: 320, blur: 250 })
+          .transform({ width: 320, height: 320, fit: "scale-down", blur: 250 })
           .output({ format: "image/webp", quality: 60 });
         const generated = result.response();
         if (generated.ok) {

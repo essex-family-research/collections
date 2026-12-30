@@ -119,9 +119,34 @@ export function errorResponse(error: unknown, requestId: string): Response {
   });
 }
 
+/** Hard cap on Admin JSON bodies: field/fileIds payloads are a few KiB. */
+export const MAX_JSON_BYTES = 128 * 1024;
 export async function parseJsonBody(request: Request): Promise<Record<string, unknown>> {
+  const declared = request.headers.get("content-length");
+  if (declared !== null) {
+    const n = Number(declared);
+    if (!Number.isSafeInteger(n) || n < 0) throw badRequest("Content-Length is invalid.");
+    if (n > MAX_JSON_BYTES) throw payloadTooLarge("Request body is too large.");
+  }
+  let text = "";
+  if (request.body) {
+    const reader = request.body.getReader();
+    const decoder = new TextDecoder();
+    let total = 0;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > MAX_JSON_BYTES) {
+        await reader.cancel().catch(() => {});
+        throw payloadTooLarge("Request body is too large.");
+      }
+      text += decoder.decode(value, { stream: true });
+    }
+    text += decoder.decode();
+  }
   let value: unknown;
-  try { value = await request.json(); } catch { throw badRequest("Request body must be valid JSON."); }
+  try { value = JSON.parse(text); } catch { throw badRequest("Request body must be valid JSON."); }
   if (!value || typeof value !== "object" || Array.isArray(value))
     throw badRequest("Request body must be a JSON object.");
   return value as Record<string, unknown>;
@@ -195,6 +220,35 @@ export function validateDownloadRights(value: unknown, required = true): Downloa
   if (value !== "MEMBERS_DOWNLOAD" && value !== "VIEW_ONLY" && value !== "PRIVATE")
     throw invalidInput("downloadRights must be MEMBERS_DOWNLOAD, VIEW_ONLY or PRIVATE.", { field: "downloadRights" });
   return value;
+}
+export type FileRightsStatus = "allowed" | "restricted" | "unknown";
+export interface FileRightsPatch {
+  rightsStatus: FileRightsStatus; rightsEvidence: string | null; reason: string | null;
+}
+/**
+ * Per-file rights change (uploaded files start 'unknown' and can never
+ * publish until an Admin/Editor records rights here). 'allowed' requires
+ * recorded evidence (source/licence note); it is never inferred.
+ */
+export function validateFileRightsPatch(body: Record<string, unknown>): FileRightsPatch {
+  rejectUnknown(body, ["rightsStatus", "rightsEvidence", "reason"]);
+  const status = body.rightsStatus;
+  if (status !== "allowed" && status !== "restricted" && status !== "unknown")
+    throw invalidInput("rightsStatus must be allowed, restricted or unknown.", { field: "rightsStatus" });
+  let evidence: string | null = null;
+  if (body.rightsEvidence !== undefined && body.rightsEvidence !== null) {
+    if (typeof body.rightsEvidence !== "string")
+      throw invalidInput("rightsEvidence must be a string.", { field: "rightsEvidence" });
+    evidence = body.rightsEvidence.trim() || null;
+    if (evidence && (evidence.length > 1000 || control.test(evidence)))
+      throw invalidInput("rightsEvidence must be at most 1000 characters.", { field: "rightsEvidence" });
+  }
+  if (status === "allowed" && (!evidence || evidence.length < 10))
+    throw invalidInput(
+      "rightsEvidence (at least 10 characters: licence/source note) is required to mark a file allowed.",
+      { field: "rightsEvidence" });
+  if (status === "unknown") evidence = null;
+  return { rightsStatus: status, rightsEvidence: evidence, reason: optionalReason(body) };
 }
 export function validatePublicDisplayRights(value: unknown): PublicDisplayRights | undefined {
   if (value === undefined) return undefined;

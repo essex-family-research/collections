@@ -8,7 +8,7 @@
  */
 import {
   decodeCursor, encodeCursor, type CatalogueRecord, type DownloadRights,
-  type ListQuery, type MapFields, type PublicDisplayRights, type RecordKind,
+  type FileRightsStatus, type ListQuery, type MapFields, type PublicDisplayRights, type RecordKind,
   type RecordStatus, type WillFields,
 } from "./contracts.ts";
 
@@ -24,6 +24,8 @@ export interface StoredRecord extends CatalogueRecord {
 export interface AuditInfo {
   actorKind: string; actorId: string; action: string;
   reason: string | null; requestId: string; before?: unknown;
+  /** Audit target kind when it differs from the mutated row's kind. */
+  targetKind?: string;
 }
 export type AuditOutcome = "SUCCESS" | "DENIED" | "NO_EFFECT" | "REPLAY";
 /** SQL mirror of eligibility.ts, evaluated inside the transition statement. */
@@ -55,7 +57,7 @@ export function eligibilityGuardSql(alias: string): string {
 export interface StoredFile {
   id: string; recordId: string; fileName: string; mimeType: string;
   byteLength: number; sha256: string; r2Key: string;
-  rightsStatus: "allowed" | "restricted" | "unknown"; sequence: number;
+  rightsStatus: FileRightsStatus; rightsEvidence: string | null; sequence: number;
 }
 
 const COLUMNS = `id, kind, status, version, fields,
@@ -95,6 +97,7 @@ export function toAdminRecord(record: StoredRecord, files: StoredFile[]) {
     assets: files.map((f) => ({
       id: f.id, fileName: f.fileName, mimeType: f.mimeType, byteLength: f.byteLength,
       sha256: f.sha256, sequence: f.sequence, rightsStatus: f.rightsStatus,
+      rightsEvidence: f.rightsEvidence ?? null,
     })),
   };
 }
@@ -119,7 +122,17 @@ export async function listRecords(
   else where.push("r.status <> 'DELETED'");
   if (query.q) {
     params.push(`%${query.q.replace(/[\\%_]/g, "\\$&")}%`);
-    where.push(`r.fields::text ILIKE $${params.length} ESCAPE '\\'`);
+    const n = params.length;
+    if (publishedOnly) {
+      // Guest search matches public DTO fields only: 'about' (admin notes)
+      // and any non-DTO field must never be probeable through q.
+      const keys = kind === "WILL"
+        ? ["surname", "firstName", "occupation", "yearProved", "parish", "county", "archive", "reference"]
+        : ["title", "date", "place", "archive", "reference", "collection", "rights"];
+      where.push(`(${keys.map((k) => `coalesce(r.fields->>'${k}','') ILIKE $${n} ESCAPE '\\'`).join(" OR ")})`);
+    } else {
+      where.push(`r.fields::text ILIKE $${n} ESCAPE '\\'`);
+    }
   }
   if (cursor) {
     params.push(cursor.updatedAt, cursor.id);
@@ -195,6 +208,9 @@ export async function updateRecord(
      WHERE id = $1::uuid AND version = $2 AND status <> 'DELETED'
      RETURNING *)`;
   if (fileIds) {
+    // Swap-safe: (record_id, sequence) is a DEFERRABLE INITIALLY DEFERRED
+    // unique constraint (migration), so a reorder that swaps two sequences
+    // is checked at commit, not per row mid-UPDATE.
     params.push(JSON.stringify(fileIds));
     sql += `, reorder AS (
        UPDATE collections.admin_files f SET sequence = ord.pos - 1
@@ -248,19 +264,76 @@ export async function transitionRecord(
   return getRecord(db, current.kind, current.id);
 }
 
+function rowToFile(r: Record<string, unknown>): StoredFile {
+  return {
+    id: String(r.id), recordId: String(r.recordId), fileName: String(r.fileName),
+    mimeType: String(r.mimeType), byteLength: Number(r.byteLength), sha256: String(r.sha256),
+    r2Key: String(r.r2Key), rightsStatus: r.rightsStatus as StoredFile["rightsStatus"],
+    rightsEvidence: (r.rightsEvidence as string | null) ?? null,
+    sequence: Number(r.sequence),
+  };
+}
 export async function filesForRecord(db: AdminDb, recordId: string): Promise<StoredFile[]> {
   const rows = await db.query(
     `SELECT id, record_id AS "recordId", file_name AS "fileName", mime_type AS "mimeType",
        byte_length AS "byteLength", sha256, r2_key AS "r2Key",
-       rights_status AS "rightsStatus", sequence
+       rights_status AS "rightsStatus", rights_evidence AS "rightsEvidence", sequence
      FROM collections.admin_files WHERE record_id = $1::uuid
      ORDER BY sequence, created_at, id`, [recordId]);
-  return rows.map((r) => ({
-    id: String(r.id), recordId: String(r.recordId), fileName: String(r.fileName),
-    mimeType: String(r.mimeType), byteLength: Number(r.byteLength), sha256: String(r.sha256),
-    r2Key: String(r.r2Key), rightsStatus: r.rightsStatus as StoredFile["rightsStatus"],
-    sequence: Number(r.sequence),
-  }));
+  return rows.map(rowToFile);
+}
+export interface FileRightsResult {
+  id: string; recordId: string; rightsStatus: FileRightsStatus;
+  rightsEvidence: string | null; recordVersion: number;
+}
+/**
+ * Set one file's rights_status with evidence + audit, atomically with the
+ * record version bump (If-Match). Uploaded files start 'unknown' and block
+ * eligibility until this records 'allowed' with evidence. A published
+ * record's file cannot be downgraded here (unpublish first), so a live
+ * record never silently loses its rights basis. Null = stale version /
+ * published-downgrade guard / file not on this record.
+ */
+export async function updateFileRights(
+  db: AdminDb, record: StoredRecord, fileId: string,
+  rightsStatus: FileRightsStatus, rightsEvidence: string | null,
+  auditInfo: AuditInfo,
+): Promise<FileRightsResult | null> {
+  const rows = await db.query(
+    `WITH rec AS (
+       UPDATE collections.admin_records SET version = version + 1, updated_at = now()
+       WHERE id = $1::uuid AND version = $2 AND status <> 'DELETED'
+         AND ($4 = 'allowed' OR status <> 'PUBLISHED')
+       RETURNING id, version),
+     upd AS (
+       UPDATE collections.admin_files
+       SET rights_status = $4, rights_evidence = $5,
+           rights_actor_id = $7, rights_updated_at = now()
+       WHERE id = $3::uuid AND record_id = $1::uuid
+         AND EXISTS (SELECT 1 FROM rec)
+       RETURNING id, record_id AS "recordId", rights_status AS "rightsStatus",
+         rights_evidence AS "rightsEvidence"),
+     aud AS (
+       INSERT INTO collections.admin_audit
+         (actor_kind, actor_id, action, target_kind, target_id, outcome, reason, request_id, before_state, after_state)
+       SELECT $6,$7,$8,$9,$1::uuid,'SUCCESS',$10,$11,$12::jsonb,
+         jsonb_build_object('fileId', upd.id::text, 'rightsStatus', upd."rightsStatus",
+           'rightsEvidence', upd."rightsEvidence")
+       FROM upd RETURNING id)
+     SELECT upd.id, upd."recordId", upd."rightsStatus", upd."rightsEvidence",
+       rec.version AS "recordVersion" FROM upd, rec`,
+    [record.id, record.version, fileId, rightsStatus, rightsEvidence,
+     auditInfo.actorKind, auditInfo.actorId, auditInfo.action, record.kind,
+     auditInfo.reason, auditInfo.requestId,
+     auditInfo.before === undefined ? null : JSON.stringify(auditInfo.before)]);
+  if (!rows.length) return null;
+  const r = rows[0];
+  return {
+    id: String(r.id), recordId: String(r.recordId),
+    rightsStatus: r.rightsStatus as FileRightsStatus,
+    rightsEvidence: (r.rightsEvidence as string | null) ?? null,
+    recordVersion: Number(r.recordVersion),
+  };
 }
 export async function recordFileBytes(db: AdminDb, recordId: string): Promise<number> {
   const rows = await db.query(
@@ -298,16 +371,11 @@ export async function filesByIds(db: AdminDb, ids: string[]): Promise<StoredFile
   const rows = await db.query(
     `SELECT id, record_id AS "recordId", file_name AS "fileName", mime_type AS "mimeType",
        byte_length AS "byteLength", sha256, r2_key AS "r2Key",
-       rights_status AS "rightsStatus", sequence
+       rights_status AS "rightsStatus", rights_evidence AS "rightsEvidence", sequence
      FROM collections.admin_files
      WHERE id IN (SELECT value::uuid FROM jsonb_array_elements_text($1::jsonb))`,
     [JSON.stringify(ids)]);
-  return rows.map((r) => ({
-    id: String(r.id), recordId: String(r.recordId), fileName: String(r.fileName),
-    mimeType: String(r.mimeType), byteLength: Number(r.byteLength), sha256: String(r.sha256),
-    r2Key: String(r.r2Key), rightsStatus: r.rightsStatus as StoredFile["rightsStatus"],
-    sequence: Number(r.sequence),
-  }));
+  return rows.map(rowToFile);
 }
 export async function catalogueStats(db: AdminDb): Promise<{ wills: number; maps: number }> {
   const rows = await db.query(
@@ -354,6 +422,11 @@ export type IdempotencyReservation =
   | { kind: "replay"; result: IdempotentResult }
   | { kind: "pending" }
   | { kind: "conflict" };
+/** PENDING lease: if the process dies between mutation commit and
+ * completion, the reservation expires after this lease and a same-key
+ * retry may take over (mutations carry their own duplicate/version/status
+ * guards). COMPLETE results are retained for one day. */
+export const IDEMPOTENCY_PENDING_LEASE = "5 minutes";
 /**
  * Atomic reservation BEFORE the mutation runs: concurrent same-key requests
  * cannot both execute. An expired reservation is taken over in the same
@@ -364,12 +437,12 @@ export async function reserveIdempotent(
 ): Promise<IdempotencyReservation> {
   const rows = await db.query(
     `INSERT INTO collections.admin_idempotency
-       (actor_id, method, path, idempotency_key, payload_hash, state, response_status, response_body, response_etag)
-     VALUES ($1,$2,$3,$4::uuid,$5,'PENDING',NULL,NULL,NULL)
+       (actor_id, method, path, idempotency_key, payload_hash, state, response_status, response_body, response_etag, expires_at)
+     VALUES ($1,$2,$3,$4::uuid,$5,'PENDING',NULL,NULL,NULL, now() + interval '5 minutes')
      ON CONFLICT (actor_id, method, path, idempotency_key) DO UPDATE
        SET payload_hash = EXCLUDED.payload_hash, state = 'PENDING',
            response_status = NULL, response_body = NULL, response_etag = NULL,
-           expires_at = now() + interval '1 day', created_at = now()
+           expires_at = now() + interval '5 minutes', created_at = now()
        WHERE collections.admin_idempotency.expires_at <= now()
      RETURNING actor_id`,
     [actorId, method, path, key, hash]);
@@ -396,7 +469,8 @@ export async function completeIdempotent(
 ): Promise<void> {
   const rows = await db.query(
     `UPDATE collections.admin_idempotency
-     SET state = 'COMPLETE', response_status = $6, response_body = $7::jsonb, response_etag = $8
+     SET state = 'COMPLETE', response_status = $6, response_body = $7::jsonb, response_etag = $8,
+         expires_at = now() + interval '1 day'
      WHERE actor_id = $1 AND method = $2 AND path = $3 AND idempotency_key = $4::uuid
        AND payload_hash = $5 AND state = 'PENDING'
      RETURNING actor_id`,

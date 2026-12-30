@@ -374,10 +374,24 @@ async function load() {
   bind();
   const status = $("#maps-status");
   try {
-    const res = await fetch("/api/public/maps?limit=100", { headers: { accept: "application/json" } });
-    if (!res.ok) throw new Error(String(res.status));
-    const body = await res.json() as { items: PublicMap[] };
-    all = Array.isArray(body.items) ? body.items : [];
+    // Follow nextCursor past the first 100 (page cap is a safety bound,
+    // ~5000 maps; dedupe guards against a shifting catalogue).
+    const seen = new Set<string>();
+    const collected: PublicMap[] = [];
+    let cursor: string | null = null;
+    for (let page = 0; page < 50; page++) {
+      const url = cursor
+        ? `/api/public/maps?limit=100&cursor=${encodeURIComponent(cursor)}`
+        : "/api/public/maps?limit=100";
+      const res = await fetch(url, { headers: { accept: "application/json" } });
+      if (!res.ok) throw new Error(String(res.status));
+      const body = await res.json() as { items: PublicMap[]; nextCursor: string | null };
+      for (const item of Array.isArray(body.items) ? body.items : [])
+        if (!seen.has(item.id)) { seen.add(item.id); collected.push(item); }
+      cursor = typeof body.nextCursor === "string" && body.nextCursor ? body.nextCursor : null;
+      if (!cursor) break;
+    }
+    all = collected;
     status.hidden = true;
   } catch {
     all = [];

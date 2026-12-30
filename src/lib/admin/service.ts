@@ -13,7 +13,7 @@ import {
   listResponse, notFound, optionalIdempotencyKey, optionalReason, parseIfMatch,
   parseJsonBody, parseListQuery, payloadHash, rateLimited, requestIdOf,
   requireIdempotencyKey, toCsv, toPublicMap, toPublicWill, unauthenticated,
-  validateDownloadRights, validateFields, validatePublicDisplayRights,
+  validateDownloadRights, validateFields, validateFileRightsPatch, validatePublicDisplayRights,
   validateUploadStage, versionConflict,
   type AdminAction, type RecordKind,
 } from "./contracts.ts";
@@ -21,7 +21,7 @@ import {
   audit, catalogueStats, completeIdempotent, createRecord, exportRecords, filesByIds,
   filesForRecord, getRecord, hasDuplicateRecord, hasPublishedDuplicate, listRecords,
   releaseIdempotent, reserveIdempotent, toAdminRecord, toCatalogueRecord,
-  transitionRecord, updateRecord,
+  transitionRecord, updateFileRights, updateRecord,
   type AdminDb, type AuditInfo, type StoredRecord,
 } from "./records.ts";
 import { studioAuthorizer, verifyAdminActor, type AdminActor, type AuthorizeResult } from "./auth.ts";
@@ -95,6 +95,11 @@ function guardRate(request: Request) {
   if (!allowRequest(clientIp(request))) throw rateLimited();
 }
 const kindPath = (kind: RecordKind) => (kind === "WILL" ? "wills" : "maps");
+function isUniqueViolation(error: unknown): boolean {
+  return !!error && typeof error === "object" &&
+    ((error as { code?: string }).code === "23505" ||
+     /duplicate key|unique/i.test(String((error as Error).message ?? "")));
+}
 function assertRecord(record: StoredRecord | null): StoredRecord {
   if (!record || record.status === "DELETED") throw notFound("Record not found.");
   return record;
@@ -136,8 +141,20 @@ async function idempotent(
     await releaseIdempotent(db, actor.actorId, request.method, path, key, hash).catch(() => {});
     throw error;
   }
-  await completeIdempotent(db, actor.actorId, request.method, path, key, hash,
-    r.status, { data: r.data }, r.version ? `"v${r.version}"` : null);
+  // Completion is retried in-process to shrink the crash window between
+  // mutation commit and idempotency completion; if the process still dies
+  // there, the PENDING lease (5 minutes, records.ts) expires and a
+  // same-key retry takes over under the mutation's own guards.
+  let completionError: unknown = null;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      await completeIdempotent(db, actor.actorId, request.method, path, key, hash,
+        r.status, { data: r.data }, r.version ? `"v${r.version}"` : null);
+      completionError = null;
+      break;
+    } catch (error) { completionError = error; }
+  }
+  if (completionError) throw completionError;
   return dataResponse(r.data, r.status, r.version);
 }
 function auditInfo(ctx: Ctx, actor: AdminActor, action: string, reason: string | null = null, before?: unknown): AuditInfo {
@@ -199,14 +216,11 @@ export const adminCreate = (kind: RecordKind) => wrap(async (ctx) => {
       throw duplicateRecord();
     let record: StoredRecord;
     try {
-      record = await createRecord(db, (ctx.deps.uuid ?? crypto.randomUUID)(), kind,
+      record = await createRecord(db, (ctx.deps.uuid ?? (() => crypto.randomUUID()))(), kind,
         fields as never, downloadRights,
         auditInfo(ctx, actor, `admin.${kindPath(kind)}.created`, null, null));
     } catch (error) {
-      if (error && typeof error === "object" &&
-          ((error as { code?: string }).code === "23505" ||
-           /duplicate key|unique/i.test(String((error as Error).message ?? ""))))
-        throw duplicateRecord();
+      if (isUniqueViolation(error)) throw duplicateRecord();
       throw error;
     }
     return { status: 201, data: toCatalogueRecord(record), version: record.version };
@@ -248,17 +262,70 @@ export const adminPatch = (kind: RecordKind, id: string) => wrap(async (ctx) => 
       throw invalidInput("fileIds must list exactly this record's files, in order.", { field: "fileIds" });
     fileIds = body.fileIds as string[];
   }
-  const updated = await updateRecord(db, record, {
-    fields: body.fields !== undefined ? validateFields(kind, body.fields, true) : undefined,
-    downloadRights: validateDownloadRights(body.downloadRights, false),
-    publicDisplayRights: validatePublicDisplayRights(body.publicDisplayRights),
-    publicDisplayEvidence: body.publicDisplayEvidence === undefined ? undefined
+  const patchFields = body.fields !== undefined ? validateFields(kind, body.fields, true) : undefined;
+  const merged = { ...(record.fields as object), ...(patchFields ?? {}) } as
+    { archive?: string | null; reference?: string | null };
+  if (await hasDuplicateRecord(db, kind, merged, id)) throw duplicateRecord();
+  let updated: StoredRecord | null;
+  try {
+    updated = await updateRecord(db, record, {
+      fields: patchFields,
+      downloadRights: validateDownloadRights(body.downloadRights, false),
+      publicDisplayRights: validatePublicDisplayRights(body.publicDisplayRights),
+      publicDisplayEvidence: body.publicDisplayEvidence === undefined ? undefined
       : body.publicDisplayEvidence === null ? null
       : typeof body.publicDisplayEvidence === "string" && body.publicDisplayEvidence.length <= 1000
         ? body.publicDisplayEvidence : (() => { throw invalidInput("publicDisplayEvidence is invalid.", { field: "publicDisplayEvidence" }); })(),
-  }, auditInfo(ctx, actor, `admin.${kindPath(kind)}.updated`, null, toCatalogueRecord(record)), fileIds);
+    }, auditInfo(ctx, actor, `admin.${kindPath(kind)}.updated`, null, toCatalogueRecord(record)), fileIds);
+  } catch (error) {
+    // Concurrent create/patch won the archive+reference unique index.
+    if (isUniqueViolation(error)) throw duplicateRecord();
+    throw error;
+  }
   if (!updated) throw versionConflict(record.version);
   return dataResponse(toCatalogueRecord(updated), 200, updated.version);
+});
+/**
+ * PATCH /api/admin/{wills|maps}/{id}/files/{fileId}
+ * Set a file's rightsStatus (uploaded files start 'unknown' and block
+ * publish). 'allowed' requires rightsEvidence; the change, evidence,
+ * record version bump and audit row commit in one statement. If-Match is
+ * the record version. A published record's file cannot be downgraded
+ * (unpublish first).
+ */
+export const adminFilePatch = (kind: RecordKind, id: string, fileId: string) => wrap(async (ctx) => {
+  const request = ctxRequest(ctx);
+  guardRate(request);
+  const actor = await adminActor(ctx, request, "CATALOGUE_WRITE");
+  const db = requireDb(ctx);
+  if (!isUuid(id) || !isUuid(fileId)) throw notFound("File not found.");
+  const ifMatch = parseIfMatch(request);
+  const patch = validateFileRightsPatch(await parseJsonBody(request));
+  const record = assertRecord(await getRecord(db, kind, id));
+  const files = await filesForRecord(db, id);
+  const file = files.find((f) => f.id === fileId);
+  if (!file) throw notFound("File not found.");
+  if (ifMatch !== record.version) {
+    await audit(db, actor.actorKind, actor.actorId, `admin.${kindPath(kind)}.file_rights_denied`,
+      kind, id, "DENIED", "version_conflict", ctx.requestId,
+      { fileId, rightsStatus: file.rightsStatus }, null);
+    throw versionConflict(record.version);
+  }
+  if (record.status === "PUBLISHED" && patch.rightsStatus !== "allowed")
+    throw invalidTransition("Unpublish the record before downgrading file rights.");
+  const result = await updateFileRights(db, record, fileId,
+    patch.rightsStatus, patch.rightsEvidence,
+    auditInfo(ctx, actor, `admin.${kindPath(kind)}.file_rights_updated`, patch.reason,
+      { fileId, rightsStatus: file.rightsStatus, rightsEvidence: file.rightsEvidence ?? null }));
+  if (!result) {
+    const current = await getRecord(db, kind, id);
+    if (current && current.version !== record.version) throw versionConflict(current.version);
+    throw invalidTransition("File rights could not be updated; reload and retry.");
+  }
+  return dataResponse({
+    id: result.id, recordId: result.recordId, rightsStatus: result.rightsStatus,
+    rightsEvidence: result.rightsEvidence, version: result.recordVersion,
+  }, 200, result.recordVersion);
 });
 export const adminTransition = (kind: RecordKind, id: string, verb: "publish" | "unpublish" | "delete") =>
   wrap(async (ctx) => {
@@ -269,7 +336,11 @@ export const adminTransition = (kind: RecordKind, id: string, verb: "publish" | 
     if (!isUuid(id)) throw notFound("Record not found.");
     const ifMatch = parseIfMatch(request);
     const key = verb === "delete" ? optionalIdempotencyKey(request) : requireIdempotencyKey(request);
-    const body = request.headers.get("content-length") === "0" ? {} : await parseJsonBody(request).catch(() => ({}));
+    const body = request.headers.get("content-length") === "0" ? {}
+      : await parseJsonBody(request).catch((error) => {
+          if (error instanceof AdminError && error.status === 413) throw error;
+          return {};
+        });
     const reason = optionalReason(body);
     return idempotent(ctx, db, actor, request, key, body, async () => {
       const record = assertRecord(await getRecord(db, kind, id));
@@ -324,9 +395,11 @@ export const adminUploadStage = (kind: RecordKind, id: string) => wrap(async (ct
   return idempotent(ctx, db, actor, request, key, body, async () => {
     const record = assertRecord(await getRecord(db, kind, id));
     if (ifMatch !== record.version) throw versionConflict(record.version);
-    void cleanupExpiredUploads(db, requireBucket(ctx)).catch(() => 0);
+    // Awaited (bounded, this record only) so expired reservations release
+    // their quota counter before the atomic stage check.
+    await cleanupExpiredUploads(db, requireBucket(ctx), 50, id).catch(() => 0);
     const upload = await stageUpload(db, record, actor.actorId, input,
-      (ctx.deps.uuid ?? crypto.randomUUID)(), new Date(),
+      (ctx.deps.uuid ?? (() => crypto.randomUUID()))(), new Date(),
       auditInfo(ctx, actor, `admin.${kindPath(kind)}.upload_staged`, null, toCatalogueRecord(record)));
     return {
       status: 201, version: upload.version,
@@ -348,12 +421,13 @@ export const adminUploadContent = (kind: RecordKind, id: string, uploadId: strin
   // Size checked from Content-Length and enforced while streaming, before
   // the whole body is buffered.
   const bytes = await readBounded(request, upload.byteLength);
+  // Audit is atomic with the DB claim inside putUploadContent (or REPLAY
+  // for an identical-bytes retry); no separate post-write audit to lose.
   const updated = await putUploadContent(db, bucket, upload, bytes,
-    request.headers.get("content-type"), ifMatch);
-  await audit(db, actor.actorKind, actor.actorId, `admin.${kindPath(kind)}.upload_content`,
-    kind, id, "SUCCESS", null, ctx.requestId,
-    { uploadId, status: upload.status, version: upload.version },
-    { uploadId, status: updated.status, version: updated.version });
+    request.headers.get("content-type"), ifMatch,
+    { ...auditInfo(ctx, actor, `admin.${kindPath(kind)}.upload_content`, null,
+        { uploadId, status: upload.status, version: upload.version }),
+      targetKind: kind });
   return dataResponse({ id: updated.id, version: updated.version, status: updated.status }, 200, updated.version);
 });
 export const adminUploadComplete = (kind: RecordKind, id: string, uploadId: string) => wrap(async (ctx) => {
@@ -373,7 +447,7 @@ export const adminUploadComplete = (kind: RecordKind, id: string, uploadId: stri
     const upload = await getUpload(db, id, uploadId);
     if (!upload) throw notFound("Upload not found.");
     const result = await completeUpload(db, bucket, record, upload, body.sha256 as string,
-      ifMatch, (ctx.deps.uuid ?? crypto.randomUUID)(),
+      ifMatch, (ctx.deps.uuid ?? (() => crypto.randomUUID()))(),
       auditInfo(ctx, actor, `admin.${kindPath(kind)}.upload_completed`, null,
         { uploadId, status: upload.status, version: upload.version }));
     return { status: 200, data: result, version: result.version };
@@ -543,12 +617,15 @@ export const memberMapFile = (id: string, mode: "image" | "download") => wrap(as
   if (mode === "download" && record.downloadRights !== "MEMBERS_DOWNLOAD")
     throw forbidden("This map is view-only for members.");
   const files = await filesForRecord(db, id);
+  // First rights-allowed file in sequence order; a restricted/unknown
+  // first file must not shadow a later allowed image.
   const file = mode === "image"
-    ? files.find((f) => f.mimeType.startsWith("image/"))
-    : files[0];
-  if (!file) throw notFound("Map file not found.");
-  if (file.rightsStatus !== "allowed")
-    throw forbidden("File rights do not permit member access yet.");
+    ? files.find((f) => f.mimeType.startsWith("image/") && f.rightsStatus === "allowed")
+    : files.find((f) => f.rightsStatus === "allowed");
+  if (!file) {
+    if (files.length) throw forbidden("File rights do not permit member access yet.");
+    throw notFound("Map file not found.");
+  }
   const object = await bucket.get(file.r2Key);
   if (!object) throw dependencyUnavailable("Map file is temporarily unavailable.");
   return new Response(object.body, {

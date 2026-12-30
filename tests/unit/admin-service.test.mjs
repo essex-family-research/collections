@@ -422,3 +422,309 @@ test("member PRIVATE and VIEW_ONLY download denied 403, view allowed shape", asy
   assert.equal((await service.memberMapFile(viewOnly.id, "download")(memberRequest(), memberEnv, deps(viewOnly))).status, 403);
   assert.equal((await service.memberMapFile(viewOnly.id, "image")(memberRequest(), memberEnv, deps(viewOnly))).status, 200);
 });
+
+/* ---- Repair round 2 regressions ---- */
+const contracts = await import("../../src/lib/admin/contracts.ts");
+
+function adminRequest(action, path, { method = "POST", body, headers = {}, grant } = {}) {
+  const req = assertionRequest(grant ? { grant } : {}, action);
+  const h = new Headers(req.headers);
+  for (const [k, v] of Object.entries(headers)) h.set(k, v);
+  return new Request(`https://x.test${path}`, {
+    method, headers: h, body: body === undefined ? undefined : JSON.stringify(body),
+  });
+}
+const IDEM = { "idempotency-key": "44444444-4444-4444-8444-444444444444" };
+const recordRow = (r) => ({
+  id: r.id, kind: r.kind, status: r.status, version: r.version, fields: r.fields,
+  downloadRights: r.downloadRights, publicDisplayRights: r.publicDisplayRights,
+  publicDisplayEvidence: r.publicDisplayEvidence ?? null,
+  updatedAt: r.updatedAt, fileIds: r.fileIds,
+});
+
+test("export: csv/json shapes, status filter, limit and bad params", async () => {
+  const row = recordRow(mapRecord({ status: "PUBLISHED" }));
+  const mkDb = (rows) => ({ captured: [], async query(sql, params = []) {
+    this.captured.push({ sql, params });
+    if (sql.includes("FROM collections.admin_records r")) return rows;
+    throw new Error(sql.slice(0, 60));
+  } });
+  const req = (qs) => adminRequest("CATALOGUE_EXPORT", `/api/admin/exports/maps${qs}`,
+    { method: "GET", grant: "ADMIN" });
+  const csvDb = mkDb([row]);
+  const csv = await service.adminExport("MAP")(req("?format=csv&status=PUBLISHED"), env,
+    { db: csvDb, ...okDeps });
+  assert.equal(csv.status, 200);
+  assert.match(csv.headers.get("content-type"), /text\/csv/);
+  assert.match(csv.headers.get("content-disposition"), /maps-export\.csv/);
+  const csvText = await csv.text();
+  assert.ok(csvText.startsWith("id,status,title,"));
+  assert.ok(csvText.includes("Synthetic map"));
+  assert.equal(csvDb.captured[0].params[2], "PUBLISHED");
+  const json = await service.adminExport("MAP")(req("?format=json"), env,
+    { db: mkDb([row]), ...okDeps });
+  const jsonBody = await json.json();
+  assert.equal(jsonBody.schemaVersion, 1);
+  assert.equal(jsonBody.items[0].title, "Synthetic map");
+  assert.ok(!("fileIds" in jsonBody.items[0]));
+  const over = await service.adminExport("MAP")(req(""), env,
+    { db: mkDb(Array(contracts.EXPORT_MAX_ROWS + 1).fill(row)), ...okDeps });
+  assert.equal(over.status, 422);
+  assert.equal((await over.json()).error.code, "export_limit_exceeded");
+  assert.equal((await service.adminExport("MAP")(req("?format=xml"), env,
+    { db: mkDb([]), ...okDeps })).status, 422);
+  assert.equal((await service.adminExport("MAP")(req("?bogus=1"), env,
+    { db: mkDb([]), ...okDeps })).status, 400);
+});
+
+function createDb({ duplicate = false, existingFiles = [], failUnique = false } = {}) {
+  return { async query(sql, params = []) {
+    if (sql.includes("admin_idempotency")) return [{ actor_id: "a" }];
+    if (sql.includes("SELECT 1 FROM collections.admin_records")) return duplicate ? [{ "?column?": 1 }] : [];
+    if (sql.includes("FROM collections.admin_files")) return existingFiles;
+    if (sql.includes("INSERT INTO collections.admin_records")) {
+      if (failUnique) { const e = new Error("duplicate key value"); e.code = "23505"; throw e; }
+      return [recordRow(mapRecord({ status: "DRAFT", version: 1, fileIds: [] }))];
+    }
+    throw new Error(sql.slice(0, 60));
+  } };
+}
+const createBody = (extra = {}) => ({
+  fields: { title: "Synthetic map", place: "Essex", archive: "ERO", reference: "D/DU 1" },
+  downloadRights: "MEMBERS_DOWNLOAD", ...extra,
+});
+test("create: duplicate 409, fileIds unknown 422 / attached 409, 23505 mapped", async () => {
+  const post = (db, body) => service.adminCreate("MAP")(
+    adminRequest("CATALOGUE_WRITE", "/api/admin/maps", { body, headers: IDEM }),
+    env, { db, ...okDeps });
+  const dup = await post(createDb({ duplicate: true }), createBody());
+  assert.equal(dup.status, 409);
+  assert.equal((await dup.json()).error.code, "duplicate_record");
+  const unknown = await post(createDb(), createBody(
+    { fileIds: ["88888888-8888-4888-8888-888888888888"] }));
+  assert.equal(unknown.status, 422);
+  const attached = await post(createDb({ existingFiles: [allowedFile] }), createBody(
+    { fileIds: [allowedFile.id] }));
+  assert.equal(attached.status, 409);
+  assert.equal((await attached.json()).error.code, "duplicate_record");
+  const raced = await post(createDb({ failUnique: true }), createBody());
+  assert.equal(raced.status, 409);
+  assert.equal((await raced.json()).error.code, "duplicate_record");
+  const ok = await post(createDb(), createBody({ fileIds: [] }));
+  assert.equal(ok.status, 201);
+});
+
+function patchDb(record, { duplicate = false, failUnique = false } = {}) {
+  const state = { record, reorderSql: null };
+  return { state, async query(sql, params = []) {
+    if (sql.includes("SELECT 1 FROM collections.admin_records")) return duplicate ? [{ x: 1 }] : [];
+    if (sql.includes("WITH upd AS")) {
+      state.reorderSql = sql;
+      if (failUnique) { const e = new Error("duplicate key value"); e.code = "23505"; throw e; }
+      if (state.record.version !== params[1]) return [];
+      state.record = { ...state.record, version: state.record.version + 1,
+        fields: JSON.parse(params[2]) };
+      return [{ id: state.record.id }];
+    }
+    if (sql.includes("FROM collections.admin_records")) return [recordRow(state.record)];
+    if (sql.includes("INSERT INTO collections.admin_audit")) return [];
+    throw new Error(sql.slice(0, 60));
+  } };
+}
+test("patch: fileIds reorder swaps, wrong set 422, duplicate 409 incl 23505", async () => {
+  const f1 = "99999999-9999-4999-8999-999999999999";
+  const f2 = "88888888-8888-4888-8888-888888888888";
+  const rec = mapRecord({ fileIds: [f1, f2] });
+  const patch = (db, body) => service.adminPatch("MAP", rec.id)(
+    adminRequest("CATALOGUE_WRITE", `/api/admin/maps/${rec.id}`,
+      { method: "PATCH", body, headers: { "if-match": '"v7"' } }),
+    env, { db, ...okDeps });
+  const db = patchDb(rec);
+  const swapped = await patch(db, { fileIds: [f2, f1] });
+  assert.equal(swapped.status, 200);
+  assert.ok(db.state.reorderSql.includes("sequence = ord.pos - 1"), "reorder in update statement");
+  assert.equal((await patch(patchDb(rec), { fileIds: [f1] })).status, 422);
+  assert.equal((await patch(patchDb(rec), { fileIds: [f1, f1] })).status, 422);
+  const dup = await patch(patchDb(rec, { duplicate: true }),
+    { fields: { archive: "ERO", reference: "D/DU 2" } });
+  assert.equal(dup.status, 409);
+  assert.equal((await dup.json()).error.code, "duplicate_record");
+  const raced = await patch(patchDb(rec, { failUnique: true }),
+    { fields: { reference: "D/DU 3" } });
+  assert.equal(raced.status, 409);
+  assert.equal((await raced.json()).error.code, "duplicate_record");
+});
+
+function fileRightsDb(record, files) {
+  const state = { record, files, updateSql: null };
+  return { state, async query(sql, params = []) {
+    if (sql.includes("rights_status = $4")) {
+      state.updateSql = sql;
+      if (state.record.version !== params[1]) return [];
+      state.record = { ...state.record, version: state.record.version + 1 };
+      return [{ id: params[2], recordId: params[0], rightsStatus: params[3],
+        rightsEvidence: params[4], recordVersion: state.record.version }];
+    }
+    if (sql.includes("FROM collections.admin_files WHERE")) return state.files;
+    if (sql.includes("FROM collections.admin_records")) return [recordRow(state.record)];
+    if (sql.includes("INSERT INTO collections.admin_audit")) return [];
+    throw new Error(sql.slice(0, 60));
+  } };
+}
+test("file rights PATCH: evidence required, success bumps+audit, published downgrade 409", async () => {
+  const unknownFile = { ...allowedFile, rightsStatus: "unknown", rightsEvidence: null };
+  const rec = mapRecord();
+  const patch = (db, body, version = 7) => service.adminFilePatch("MAP", rec.id, unknownFile.id)(
+    adminRequest("CATALOGUE_WRITE", `/api/admin/maps/${rec.id}/files/${unknownFile.id}`,
+      { method: "PATCH", body, headers: { "if-match": `"v${version}"` } }),
+    env, { db, ...okDeps });
+  assert.equal((await patch(fileRightsDb(rec, [unknownFile]),
+    { rightsStatus: "allowed" })).status, 422);
+  const db = fileRightsDb(rec, [unknownFile]);
+  const ok = await patch(db, { rightsStatus: "allowed", rightsEvidence: "ERO licence note 2026" });
+  assert.equal(ok.status, 200);
+  const data = (await ok.json()).data;
+  assert.equal(data.rightsStatus, "allowed");
+  assert.equal(data.rightsEvidence, "ERO licence note 2026");
+  assert.equal(data.version, 8);
+  assert.ok(db.state.updateSql.includes("admin_audit"), "audit in same statement");
+  assert.ok(db.state.updateSql.includes("status <> 'PUBLISHED'"), "published guard in SQL");
+  const published = mapRecord({ status: "PUBLISHED" });
+  const down = await patch(fileRightsDb(published, [allowedFile]),
+    { rightsStatus: "restricted", rightsEvidence: "withdrawn by archive" });
+  assert.equal(down.status, 409);
+  assert.equal((await down.json()).error.code, "invalid_status_transition");
+  assert.equal((await patch(fileRightsDb(rec, [unknownFile]),
+    { rightsStatus: "restricted" }, 6)).status, 409);
+  const missing = await service.adminFilePatch("MAP", rec.id,
+    "77777777-7777-4777-8777-777777777777")(
+    adminRequest("CATALOGUE_WRITE", "/api/admin/maps/x/files/y",
+      { method: "PATCH", body: { rightsStatus: "restricted" }, headers: { "if-match": '"v7"' } }),
+    env, { db: fileRightsDb(rec, [unknownFile]), ...okDeps });
+  assert.equal(missing.status, 404);
+});
+
+test("quota/sequence counters + cleanup decrement are in the SQL", async () => {
+  const captured = [];
+  const uploadRow = { id: "99999999-9999-4999-8999-999999999999",
+    recordId: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee", version: 1, status: "STAGED",
+    fileName: "map.jpg", mimeType: "image/jpeg", byteLength: 100, sha256: "a".repeat(64),
+    stagingKey: "k", fileId: null, expiresAt: new Date(Date.now() + 60000).toISOString() };
+  const stageDb = { query: async (sql) => { captured.push(sql); return [uploadRow]; } };
+  await uploads.stageUpload(stageDb, mapRecord(), "actor",
+    { fileName: "map.jpg", mimeType: "image/jpeg", byteLength: 100, sha256: "a".repeat(64) },
+    uploadRow.id);
+  assert.ok(captured[0].includes("reserved_bytes = reserved_bytes + $5::bigint"));
+  assert.ok(captured[0].includes("reserved_bytes + $5::bigint <="));
+  assert.ok(!captured[0].includes("sum(byte_length)"), "no snapshot aggregate quota");
+
+  const jpeg = new Uint8Array([0xff, 0xd8, 0xff, 0xe0]).buffer;
+  const sha = await uploads.sha256Hex(jpeg);
+  const completeSql = [];
+  const completeDb = { query: async (sql) => { completeSql.push(sql); return [{ version: 3 }]; } };
+  const bucket = { get: async () => ({ body: jpeg }), put: async () => {}, delete: async () => {} };
+  const done = await uploads.completeUpload(completeDb, bucket, mapRecord(),
+    { ...uploadRow, status: "UPLOADED", version: 2, byteLength: 4, sha256: sha },
+    sha, 2, "88888888-8888-4888-8888-888888888888");
+  assert.equal(done.status, "COMPLETE");
+  assert.ok(completeSql[0].includes("next_file_sequence = next_file_sequence + 1"));
+  assert.ok(!completeSql[0].includes("max(sequence)"), "no snapshot aggregate sequence");
+
+  const cleanupSql = [];
+  const cleanupDb = { query: async (sql) => {
+    cleanupSql.push(sql);
+    return sql.includes("SELECT id, staging_key")
+      ? [{ id: uploadRow.id, stagingKey: "k" }] : [{ n: 1 }];
+  } };
+  assert.equal(await uploads.cleanupExpiredUploads(cleanupDb, bucket, 50, uploadRow.recordId), 1);
+  assert.ok(cleanupSql[1].includes("reserved_bytes = GREATEST(0, r.reserved_bytes - agg.total)"));
+  assert.ok(cleanupSql[1].includes("status = 'EXPIRED'"), "expire+decrement one statement");
+});
+
+test("docx sniff requires OOXML parts; content replay is idempotent", async () => {
+  const docxMime = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+  const enc = (s) => new TextEncoder().encode(s);
+  const zip = (...parts) => {
+    const head = new Uint8Array([0x50, 0x4b, 0x03, 0x04]);
+    const all = [head, ...parts.map(enc)];
+    const out = new Uint8Array(all.reduce((n, p) => n + p.length, 0));
+    let o = 0; for (const p of all) { out.set(p, o); o += p.length; }
+    return out;
+  };
+  assert.equal(uploads.sniffMagic(docxMime,
+    zip("[Content_Types].xml", "word/document.xml")), true);
+  assert.equal(uploads.sniffMagic(docxMime, zip("[Content_Types].xml", "xl/workbook.xml")), false);
+  assert.equal(uploads.sniffMagic(docxMime, zip("word/document.xml")), false);
+  assert.equal(uploads.sniffMagic(docxMime, new Uint8Array([0x50, 0x4b, 0x03, 0x04])), false);
+
+  const jpeg = new Uint8Array([0xff, 0xd8, 0xff, 0xe0]).buffer;
+  const sha = await uploads.sha256Hex(jpeg);
+  const session = { id: "99999999-9999-4999-8999-999999999999",
+    recordId: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee", version: 2, status: "UPLOADED",
+    fileName: "map.jpg", mimeType: "image/jpeg", byteLength: 4, sha256: sha,
+    stagingKey: "k", fileId: null, expiresAt: new Date(Date.now() + 60000).toISOString() };
+  let puts = 0; const audits = [];
+  const bucket = { get: async () => null, put: async () => { puts++; }, delete: async () => {} };
+  const db = { query: async (sql) => { audits.push(sql); return []; } };
+  const replayed = await uploads.putUploadContent(db, bucket, session, jpeg, "image/jpeg", 1,
+    { actorKind: "USER", actorId: "a", action: "admin.maps.upload_content",
+      reason: null, requestId: "r", targetKind: "MAP" });
+  assert.equal(replayed.version, 2);
+  assert.equal(puts, 1, "missing object re-put on identical retry");
+  assert.ok(audits[0].includes("'REPLAY'"));
+  const different = new Uint8Array([0xff, 0xd8, 0xff, 0xe1]).buffer;
+  await assert.rejects(
+    uploads.putUploadContent(db, bucket, session, different, "image/jpeg", 2),
+    (e) => e.status === 409);
+});
+
+test("idempotency PENDING lease SQL; public q DTO-only; member first allowed; blurred both axes", async () => {
+  const sqls = [];
+  const db = { query: async (sql) => { sqls.push(sql); return [{ actor_id: "a" }]; } };
+  await records.reserveIdempotent(db, "a", "POST", "/p",
+    "44444444-4444-4444-8444-444444444444", "h");
+  assert.ok(sqls[0].includes("interval '5 minutes'"));
+  await records.completeIdempotent(db, "a", "POST", "/p",
+    "44444444-4444-4444-8444-444444444444", "h", 200, {}, null);
+  assert.ok(sqls[1].includes("interval '1 day'"));
+
+  let listSql = "";
+  const listDb = { query: async (sql) => { listSql = sql; return []; } };
+  await records.listRecords(listDb, "MAP",
+    { cursor: null, limit: 20, q: "secret", status: "ALL" }, true);
+  assert.ok(!listSql.includes("about"), "guest q never probes about");
+  assert.ok(listSql.includes("fields->>'title'") && listSql.includes("fields->>'rights'"));
+  await records.listRecords(listDb, "WILL",
+    { cursor: null, limit: 20, q: "1857", status: "ALL" }, true);
+  assert.ok(listSql.includes("fields->>'yearProved'") && !listSql.includes("about"));
+
+  const unknownFirst = { ...allowedFile, id: "77777777-7777-4777-8777-777777777777",
+    rightsStatus: "unknown", r2Key: "maps/x/unknown.jpg", sequence: 0 };
+  const allowedSecond = { ...allowedFile, sequence: 1 };
+  const published = mapRecord({ status: "PUBLISHED" });
+  let servedKey = null;
+  const bucket = { get: async (key) => { servedKey = key;
+      return { body: new Uint8Array([1]).buffer }; },
+    put: async () => {}, delete: async () => {} };
+  const memberEnv = { WILLS_IDENTITY_HMAC_SECRET: IDENTITY_VALUE };
+  const res = await service.memberMapFile(published.id, "image")(memberRequest(), memberEnv,
+    { db: serviceDb(published, [unknownFirst, allowedSecond]), bucket,
+      claimNonce: async () => true });
+  assert.equal(res.status, 200);
+  assert.equal(servedKey, allowedSecond.r2Key);
+
+  let transform = null;
+  const images = { input: () => ({ transform: (opts) => {
+    transform = opts;
+    return { output: async () => ({ response: () => new Response("webp") }) };
+  } }) };
+  const evidenced = mapRecord({ status: "PUBLISHED", publicDisplayRights: "EVIDENCED",
+    publicDisplayEvidence: "ERO public-domain note" });
+  const blurred = await service.publicBlurred(evidenced.id)(
+    new Request("https://x.test/api/public/maps/x/blurred-preview"),
+    { IMAGES: images }, { db: recordDb(evidenced), bucket });
+  assert.equal(blurred.status, 200);
+  assert.deepEqual(
+    { width: transform.width, height: transform.height, fit: transform.fit },
+    { width: 320, height: 320, fit: "scale-down" });
+});
