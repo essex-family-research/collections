@@ -193,7 +193,7 @@ export async function verifyIdentitySignature(
   now: number = Date.now(),
 ): Promise<WillsIdentity | null> {
   try {
-    const secret = env.WILLS_IDENTITY_HMAC_SECRET;
+    const secret = env.COLLECTIONS_IDENTITY_HMAC_SECRET;
     if (typeof secret !== "string" || secret.length === 0) return null;
     const headerValue = request.headers.get(IDENTITY_HEADER);
     const signatureHeader = request.headers.get(SIGNATURE_HEADER);

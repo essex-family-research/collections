@@ -70,7 +70,7 @@ test("004 revokes legacy reader/media table grants, keeps view+claim path", () =
   assert.doesNotMatch(m004, /GRANT/);
 });
 
-test("split DB URLs in code, legacy single URL gone, flag stays off", () => {
+test("split DB URLs in code, legacy single URL gone, flag enabled in config", () => {
   const search = read("src/pages/api/wills/search.ts");
   const facets = read("src/pages/api/wills/facets.ts");
   const document = read("src/lib/wills/server/document.ts");
@@ -84,5 +84,5 @@ test("split DB URLs in code, legacy single URL gone, flag stays off", () => {
   assert.doesNotMatch(identity, /seenNonces|new Map/);
   assert.match(identity, /collections\.claim_nonce/);
   const config = read("cloudflare.config.ts");
-  assert.match(config, /WILLS_CATALOGUE_ENABLED: bindings\.text\("false"\)/);
+  assert.match(config, /WILLS_CATALOGUE_ENABLED: bindings\.text\("true"\)/);
 });

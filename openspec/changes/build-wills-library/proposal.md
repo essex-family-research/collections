@@ -7,10 +7,10 @@ Researchers need a fast, public catalogue of Wills with member-only access to th
 ## What Changes
 
 - Add an Astro Wills catalogue matching the supplied `docs/Wills+Cards+Redesign.tar.gz` mockup: responsive cards/list, name and archival metadata, search, filters, sorting, and details.
-- Serve the catalogue shell as static content and query Wills metadata dynamically from a paginated search API backed by Neon PostgreSQL. Metadata is member-only in the pilot: search and facets verify a platform-signed HMAC identity before any database lookup and stay behind `WILLS_CATALOGUE_ENABLED=false` (only the exact string `true` enables them).
+- Serve the catalogue shell as static content and query Wills metadata dynamically from a paginated search API backed by Neon PostgreSQL. Metadata is member-only in the pilot: search and facets verify a platform-signed HMAC identity before any database lookup and stay behind `WILLS_CATALOGUE_ENABLED` (only the exact string `true` enables them; Michael enabled the flag 2026-12-30, dashboard + code agree).
 - Rank search results with exact and prefix matches on names and references before broader text and typo matches; measure relevance and latency against representative queries.
 - Serve originals through a collections-owned, member-gated `GET/HEAD /api/wills/{id}/pdf?download=0|1` endpoint reading private R2 bucket `essex-archives/wills/` via the Worker `ARCHIVES` binding (no presigned URLs, no browser-direct R2). The platform companion contract (`docs/wills-identity-contract.md`) has the platform sign `x-essex-identity`/`x-essex-signature` headers (HMAC-SHA256, audience `collections-wills`, ≤60 s lifetime, single-use nonce); collections verifies fail-closed and returns 401 for direct host access. DOCX originals import as `held` and are never served.
-- Publish Wills under the same browser hostname as platform sign-in, subject to the platform identity-signing companion change and delivery readiness; the pilot ships flag OFF.
+- Publish Wills under the same browser hostname as platform sign-in, subject to the platform identity-signing companion change and delivery readiness; the pilot originally shipped flag OFF (historical; enabled by Michael 2026-12-30).
 
 ## Capabilities
 

@@ -42,7 +42,7 @@ The system SHALL serve Wills metadata only to requests carrying a verified platf
 
 ### Requirement: Signed identity verification
 
-The system SHALL verify `x-essex-identity`/`x-essex-signature` headers with HMAC-SHA256 over `"v1." + <identity header value>` keyed by `WILLS_IDENTITY_HMAC_SECRET`, and SHALL fail closed to "no identity" for any missing, malformed, or unverifiable input.
+The system SHALL verify `x-essex-identity`/`x-essex-signature` headers with HMAC-SHA256 over `"v1." + <identity header value>` keyed by `COLLECTIONS_IDENTITY_HMAC_SECRET`, and SHALL fail closed to "no identity" for any missing, malformed, or unverifiable input.
 
 #### Scenario: Claim validation
 
@@ -65,7 +65,7 @@ The system SHALL verify `x-essex-identity`/`x-essex-signature` headers with HMAC
 
 #### Scenario: Missing secret
 
-- **WHEN** `WILLS_IDENTITY_HMAC_SECRET` is unset or empty
+- **WHEN** `COLLECTIONS_IDENTITY_HMAC_SECRET` is unset or empty
 - **THEN** verification fails closed; no request is ever authorized by an unsigned header
 
 ### Requirement: Database-layer least privilege
