@@ -101,3 +101,25 @@ test("public DTOs omit file ids and carry preview state", () => {
   assert.ok(!("fileIds" in pub));
   assert.ok(!JSON.stringify(pub).includes("99999999"));
 });
+
+test("csv formula escaping covers tab/space/control bypasses", () => {
+  const record = {
+    id: "dddddddd-dddd-4ddd-8ddd-dddddddddddd", kind: "WILL", status: "PUBLISHED", version: 2,
+    fields: { surname: "\t=cmd", firstName: " =cmd", occupation: "|cmd", yearProved: 1857,
+      parish: "%cmd", county: "Essex", archive: null, reference: null, about: "\r@cmd" },
+    downloadRights: "VIEW_ONLY", fileIds: [], updatedAt: "2026-12-29T12:00:00Z",
+  };
+  const csv = C.toCsv("WILL", [C.exportRow("WILL", record)]);
+  for (const cell of ["'\t=cmd", "' =cmd", "'|cmd", "'%cmd"]) assert.ok(csv.includes(cell), cell);
+});
+
+test("cursor preserves microsecond precision", () => {
+  const raw = "2026-12-29 12:00:00.123456+00";
+  const cursor = C.encodeCursor(raw, "dddddddd-dddd-4ddd-8ddd-dddddddddddd");
+  assert.equal(C.decodeCursor(cursor).updatedAt, raw);
+});
+
+test("upload stage byteLength bounded below", () => {
+  const ok = { fileName: "sample.pdf", mimeType: "application/pdf", byteLength: 100, sha256: "a".repeat(64) };
+  assert.throws(() => C.validateUploadStage({ ...ok, byteLength: 0 }), (e) => e.status === 422);
+});

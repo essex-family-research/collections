@@ -11,10 +11,10 @@ export type DownloadRights = "MEMBERS_DOWNLOAD" | "VIEW_ONLY" | "PRIVATE";
 export type PublicDisplayRights = "EVIDENCED" | "UNKNOWN" | "RESTRICTED";
 export type AdminAction =
   | "CATALOGUE_READ" | "CATALOGUE_WRITE" | "CATALOGUE_PUBLISH" | "CATALOGUE_UPLOAD"
-  | "CATALOGUE_EXPORT" | "ELIGIBILITY_EVALUATE" | "DECISION_APPLY";
+  | "CATALOGUE_EXPORT" | "ELIGIBILITY_EVALUATE" | "DECISION_APPLY" | "STATS_READ";
 export const ADMIN_ACTIONS: readonly AdminAction[] = [
   "CATALOGUE_READ", "CATALOGUE_WRITE", "CATALOGUE_PUBLISH", "CATALOGUE_UPLOAD",
-  "CATALOGUE_EXPORT", "ELIGIBILITY_EVALUATE", "DECISION_APPLY",
+  "CATALOGUE_EXPORT", "ELIGIBILITY_EVALUATE", "DECISION_APPLY", "STATS_READ",
 ];
 
 export interface WillFields {
@@ -76,6 +76,8 @@ export const versionConflict = (currentVersion: number) =>
 export const idempotencyConflict = () =>
   new AdminError(409, "idempotency_conflict", "This Idempotency-Key was already used with a different payload.");
 export const invalidTransition = (m: string) => new AdminError(409, "invalid_status_transition", m);
+export const duplicateRecord = (m = "A record with this archive and reference already exists.") =>
+  new AdminError(409, "duplicate_record", m);
 export const payloadTooLarge = (m = "File exceeds the 25 MiB limit.") => new AdminError(413, "payload_too_large", m);
 export const unsupportedMedia = (m = "Only JPG, PNG, PDF and DOCX files are accepted.") =>
   new AdminError(415, "unsupported_media_type", m);
@@ -282,8 +284,8 @@ export function validateUploadStage(body: Record<string, unknown>): UploadStageI
     throw invalidInput("fileName must not contain path separators.", { field: "fileName" });
   if (typeof body.mimeType !== "string" || !(UPLOAD_MIME_TYPES as readonly string[]).includes(body.mimeType))
     throw unsupportedMedia();
-  if (typeof body.byteLength !== "number" || !Number.isSafeInteger(body.byteLength) || body.byteLength < 0)
-    throw invalidInput("byteLength must be a non-negative integer.", { field: "byteLength" });
+  if (typeof body.byteLength !== "number" || !Number.isSafeInteger(body.byteLength) || body.byteLength < 1)
+    throw invalidInput("byteLength must be a positive integer.", { field: "byteLength" });
   if (body.byteLength > MAX_FILE_BYTES) throw payloadTooLarge();
   if (typeof body.sha256 !== "string" || !/^[0-9a-f]{64}$/.test(body.sha256))
     throw invalidInput("sha256 must be 64 lowercase hex characters.", { field: "sha256" });
@@ -309,7 +311,9 @@ export function exportRow(kind: RecordKind, record: CatalogueRecord): Record<str
 function csvCell(value: unknown): string {
   if (value === null || value === undefined) return "";
   let text = String(value);
-  if (/^[=+\-@]/.test(text)) text = `'${text}`;
+  // Formula injection incl. leading tab/space/control bypasses ("\t=cmd",
+  // " =cmd", "|cmd", "%cmd"): neutralise with a leading apostrophe.
+  if (/^[\s\u0000-\u001f]*[=+\-@|%]/.test(text) || /^[\t\r]/.test(text)) text = `'${text}`;
   return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
 }
 export function toCsv(kind: RecordKind, rows: Record<string, unknown>[]): string {

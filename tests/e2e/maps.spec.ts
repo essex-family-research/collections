@@ -129,7 +129,10 @@ test("@maps guest Download and blurred-image click invite sign-in", async ({ pag
   await mockMaps(page);
   await page.goto("/maps");
   await expect(page.locator(".m-card")).toHaveCount(6);
-  await page.locator(".m-card").nth(1).getByRole("button", { name: "Download ›" }).click();
+  // VIEW_ONLY card (Chelmsford) has Download disabled.
+  await expect(page.locator(".m-card", { hasText: "Plan of Chelmsford" })
+    .getByRole("button", { name: "Download ›" })).toBeDisabled();
+  await page.locator(".m-card").first().getByRole("button", { name: "Download ›" }).click();
   await page.waitForURL(/\/sign-in\?returnTo=/);
   expect(new URL(page.url()).searchParams.get("returnTo")).toContain("action=download");
   await page.goto("/maps");
@@ -226,7 +229,7 @@ test("@maps member viewer: every control, preset, slider, keyboard, reset on cha
   await page.getByRole("button", { name: "Map details" }).click();
   const details = page.locator("#viewer-details");
   await expect(details).toBeVisible();
-  for (const text of ["1793–1794", "Maldon, Essex", "Essex Record Office", "D/DU 1",
+  for (const text of ["Title", "Blackwater", "1793–1794", "Maldon, Essex", "Essex Record Office", "D/DU 1",
     "County Maps", "Public domain", "maldon-1794.jpg"])
     await expect(details).toContainText(text);
 
@@ -251,6 +254,13 @@ test("@maps member viewer: every control, preset, slider, keyboard, reset on cha
   await page.getByRole("button", { name: "Download image" }).click();
   const download = await downloadPromise;
   expect(download.suggestedFilename()).toBeTruthy();
+
+  // Focus trap: Tab from the last viewer control cycles inside the viewer.
+  await page.getByRole("button", { name: "Close", exact: true }).focus();
+  for (let i = 0; i < 30; i++) await page.keyboard.press("Tab");
+  const focusInViewer = await page.evaluate(() =>
+    document.querySelector("#viewer")?.contains(document.activeElement));
+  expect(focusInViewer).toBe(true);
 
   // Escape closes; Close button closes.
   await page.keyboard.press("Escape");
@@ -289,4 +299,45 @@ test("@maps honest empty state when catalogue unavailable", async ({ page }) => 
   await page.goto("/maps");
   await expect(page.locator("#maps-status")).toContainText("temporarily unavailable");
   await expect(page.locator(".m-card")).toHaveCount(0);
+});
+
+test("@maps member thumbnail 403 falls back to placeholder", async ({ page }) => {
+  await mockMaps(page, true);
+  // Registered after mockMaps so this denial wins for member thumbnails.
+  await page.route("**/api/maps/*/image", (route) =>
+    route.fulfill({ status: 403, contentType: "application/json",
+      body: JSON.stringify({ error: { code: "forbidden", message: "no" }, requestId: "t" }) }));
+  await page.goto("/maps");
+  await expect(page.locator(".m-card")).toHaveCount(6);
+  await expect(page.locator("#maps-grid .m-placeholder").first()).toBeVisible();
+});
+
+/**
+ * Non-mocked denial checks against the real preview server (no page.route):
+ * catalogue flag/DB are off in preview, so guest blurred preview must 404
+ * with no image bytes and guest originals must 401. PRIVATE / VIEW_ONLY
+ * member denial needs a seeded DB + member ticket, which preview does not
+ * have; those are covered at service level in tests/unit/admin-service.test.mjs
+ * ("member PRIVATE and VIEW_ONLY download denied 403") with injected deps.
+ */
+test("@maps non-mocked guest denials: blurred 404, originals 401, SSR no-store", async ({ request }) => {
+  const id = "99999999-9999-4999-8999-999999999999";
+  const blurred = await request.get(`/api/public/maps/${id}/blurred-preview`);
+  expect(blurred.status()).toBe(404);
+  expect(blurred.headers()["content-type"] ?? "").not.toContain("image/");
+  for (const path of [`/api/maps/${id}/image`, `/api/maps/${id}/download`]) {
+    const res = await request.get(path);
+    expect(res.status()).toBe(401);
+    expect(res.headers()["content-type"] ?? "").not.toContain("image/");
+  }
+  const page = await request.get("/maps");
+  expect(page.status()).toBe(200);
+  expect(page.headers()["cache-control"] ?? "").toContain("no-store");
+  const list = await request.get("/api/public/maps");
+  if (list.status() === 200) {
+    const body = await list.json();
+    for (const item of body.items ?? []) expect(item.downloadRights).not.toBe("PRIVATE");
+  } else {
+    expect(list.status()).toBe(503);
+  }
 });

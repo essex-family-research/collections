@@ -29,6 +29,14 @@ CREATE INDEX IF NOT EXISTS admin_records_kind_status_idx
   ON collections.admin_records (kind, status, updated_at DESC, id);
 CREATE INDEX IF NOT EXISTS admin_records_published_idx
   ON collections.admin_records (kind, id) WHERE status = 'PUBLISHED';
+-- One live record per kind+archive+reference (create duplicate = 409).
+-- NOTE: creating this on a dev branch with existing duplicates will fail;
+-- resolve duplicates first. Never applied to production by this change.
+CREATE UNIQUE INDEX IF NOT EXISTS admin_records_archive_reference_uidx
+  ON collections.admin_records (kind, (fields->>'archive'), (fields->>'reference'))
+  WHERE status <> 'DELETED'
+    AND coalesce(fields->>'archive','') <> ''
+    AND coalesce(fields->>'reference','') <> '';
 
 CREATE TABLE IF NOT EXISTS collections.admin_files (
   id uuid PRIMARY KEY,
@@ -45,6 +53,8 @@ CREATE TABLE IF NOT EXISTS collections.admin_files (
 );
 CREATE INDEX IF NOT EXISTS admin_files_record_idx
   ON collections.admin_files (record_id, sequence, created_at, id);
+CREATE UNIQUE INDEX IF NOT EXISTS admin_files_record_sequence_uidx
+  ON collections.admin_files (record_id, sequence);
 
 CREATE TABLE IF NOT EXISTS collections.admin_uploads (
   id uuid PRIMARY KEY,
@@ -75,8 +85,9 @@ CREATE TABLE IF NOT EXISTS collections.admin_idempotency (
   path text NOT NULL,
   idempotency_key uuid NOT NULL,
   payload_hash text NOT NULL,
-  response_status integer NOT NULL,
-  response_body jsonb NOT NULL,
+  state text NOT NULL DEFAULT 'COMPLETE' CHECK (state IN ('PENDING','COMPLETE')),
+  response_status integer,
+  response_body jsonb,
   response_etag text,
   expires_at timestamptz NOT NULL DEFAULT (now() + interval '1 day'),
   created_at timestamptz NOT NULL DEFAULT now(),
@@ -107,13 +118,31 @@ CREATE TABLE IF NOT EXISTS collections.admin_audit (
   action text NOT NULL,
   target_kind text,
   target_id uuid,
-  outcome text NOT NULL CHECK (outcome IN ('SUCCESS','DENIED')),
+  outcome text NOT NULL CHECK (outcome IN ('SUCCESS','DENIED','NO_EFFECT','REPLAY')),
   reason text,
   request_id text,
+  before_state jsonb,
+  after_state jsonb,
   created_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS admin_audit_created_idx
   ON collections.admin_audit (created_at DESC, id DESC);
+
+-- Re-apply safety for a dev branch created from an earlier draft of this file.
+ALTER TABLE collections.admin_idempotency ADD COLUMN IF NOT EXISTS state text NOT NULL DEFAULT 'COMPLETE';
+ALTER TABLE collections.admin_idempotency ALTER COLUMN response_status DROP NOT NULL;
+ALTER TABLE collections.admin_idempotency ALTER COLUMN response_body DROP NOT NULL;
+ALTER TABLE collections.admin_audit ADD COLUMN IF NOT EXISTS before_state jsonb;
+ALTER TABLE collections.admin_audit ADD COLUMN IF NOT EXISTS after_state jsonb;
+DO $$
+BEGIN
+  ALTER TABLE collections.admin_audit DROP CONSTRAINT IF EXISTS admin_audit_outcome_check;
+  ALTER TABLE collections.admin_audit ADD CONSTRAINT admin_audit_outcome_check
+    CHECK (outcome IN ('SUCCESS','DENIED','NO_EFFECT','REPLAY'));
+  ALTER TABLE collections.admin_idempotency DROP CONSTRAINT IF EXISTS admin_idempotency_state_check;
+  ALTER TABLE collections.admin_idempotency ADD CONSTRAINT admin_idempotency_state_check
+    CHECK (state IN ('PENDING','COMPLETE'));
+END $$;
 
 REVOKE ALL ON collections.admin_records FROM PUBLIC;
 REVOKE ALL ON collections.admin_files FROM PUBLIC;

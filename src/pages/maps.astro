@@ -15,6 +15,8 @@ export const prerender = false;
 const env = { ...runtimeEnv(Astro.locals), ...(workerEnv as Record<string, unknown>) };
 const identity = await verifyIdentitySignature(Astro.request, env).catch(() => null);
 const member = identity !== null;
+// Member hint is per-request: never cache this SSR page.
+Astro.response.headers.set("Cache-Control", "private, no-store");
 
 const icon = (paths: string, size = 18) =>
   `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;

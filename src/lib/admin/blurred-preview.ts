@@ -20,15 +20,25 @@
  * strength are unverified until preview deploy — see docs/admin-api.md.
  */
 import { errorResponse, notFound } from "./contracts.ts";
-import { filesForRecord, getRecord, type AdminDb, type StoredRecord } from "./records.ts";
+import { filesForRecord, getRecord, type AdminDb, type StoredFile, type StoredRecord } from "./records.ts";
 import type { R2Like } from "./uploads.ts";
 
 export function blurredDerivativeKey(mapId: string): string {
   return `maps/${mapId}/blurred-320.webp`;
 }
-export function blurredEligible(record: StoredRecord | null): boolean {
-  return Boolean(record && record.kind === "MAP" && record.status === "PUBLISHED" &&
-    record.publicDisplayRights === "EVIDENCED");
+export function blurredEligible(
+  record: StoredRecord | null, files?: StoredFile[],
+): boolean {
+  if (!record || record.kind !== "MAP" || record.status !== "PUBLISHED") return false;
+  if (record.downloadRights === "PRIVATE") return false;
+  if (record.publicDisplayRights !== "EVIDENCED") return false;
+  // EVIDENCED requires recorded evidence, never inferred.
+  if (!(typeof record.publicDisplayEvidence === "string" && record.publicDisplayEvidence.trim()))
+    return false;
+  // When files are known, the source image itself must be rights-allowed.
+  if (files && !files.some((f) => f.mimeType.startsWith("image/") && f.rightsStatus === "allowed"))
+    return false;
+  return true;
 }
 export interface ImagesBindingLike {
   input: (body: ReadableStream | ArrayBuffer) => {
@@ -46,10 +56,12 @@ export async function blurredPreviewResponse(
   let record: StoredRecord | null;
   try { record = await getRecord(db, "MAP", mapId); } catch { return deny(); }
   if (!blurredEligible(record)) return deny();
+  let files: StoredFile[];
+  try { files = await filesForRecord(db, mapId); } catch { return deny(); }
+  if (!blurredEligible(record, files)) return deny();
   if (images && typeof images.input === "function") {
     try {
-      const files = await filesForRecord(db, mapId);
-      const image = files.find((f) => f.mimeType.startsWith("image/"));
+      const image = files.find((f) => f.mimeType.startsWith("image/") && f.rightsStatus === "allowed");
       const original = image ? await bucket.get(image.r2Key) : null;
       if (original) {
         const result = await images.input(original.body)

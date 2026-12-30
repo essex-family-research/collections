@@ -11,7 +11,13 @@
  * Wire format (integration point — platform lane must mint exactly this):
  *   x-essex-admin-assertion: base64url(JSON {assertionId, actorKind: USER|MUSE,
  *     actorId, grant: ADMIN|EDITOR, grantVersion, action, aud:
- *     "collections-admin-v1", iat, exp (<= iat+60), nonce})
+ *     "collections-admin-v1", iat, exp (<= iat+60), nonce,
+ *     service?: "studio" (required for STATS_READ / ELIGIBILITY_EVALUATE /
+ *     DECISION_APPLY internal calls only)})
+ *   Signature is unpadded base64url(HMAC-SHA256(secret, "v1." + assertion))
+ *   where assertion is the exact header value; secret value parity:
+ *   COLLECTIONS_ADMIN_ASSERTION_SECRET here == ADMIN_ASSERTION_HMAC_SECRET
+ *   on the platform (same shared value, different env names).
  *   x-essex-admin-signature: base64url(HMAC-SHA256(secret, `v1.<assertion>`))
  * Secret env: COLLECTIONS_ADMIN_ASSERTION_SECRET (never committed/logged).
  * Studio call: env.STUDIO service binding fetch, else STUDIO_AUTHORIZE_URL
@@ -25,6 +31,31 @@ import {
 export interface AdminActor {
   assertionId: string; actorKind: "USER" | "MUSE"; actorId: string;
   grant: "ADMIN" | "EDITOR"; grantVersion: number | null;
+  /** "studio" only on internal studio-service assertions (stats/eligibility/decision). */
+  service?: string | null;
+}
+/**
+ * Per-action role matrix (design.md operation table). Catalogue read/write/
+ * publish/upload/export: current ADMIN or EDITOR grant. Stats, eligibility
+ * and decision-apply are internal studio-service calls only: the assertion
+ * must carry service="studio" with a human/service actor (never Muse) in
+ * addition to a current grant confirmed by studio /authorize. Muse (scoped
+ * Editor) may not export, apply decisions, read stats or evaluate
+ * eligibility; Muse publish additionally needs the auto-publish switch
+ * (OFF by default) and a PASS eligibility recheck in service.ts.
+ */
+export const SERVICE_ONLY_ACTIONS: readonly AdminAction[] = [
+  "STATS_READ", "ELIGIBILITY_EVALUATE", "DECISION_APPLY",
+];
+export function roleAllowedForAction(
+  action: AdminAction, role: "ADMIN" | "EDITOR" | null,
+  actorKind: "USER" | "MUSE", service: string | null | undefined,
+): boolean {
+  if (role !== "ADMIN" && role !== "EDITOR") return false;
+  if ((SERVICE_ONLY_ACTIONS as readonly string[]).includes(action))
+    return service === "studio" && actorKind === "USER";
+  if (actorKind === "MUSE" && action === "CATALOGUE_EXPORT") return false;
+  return true;
 }
 export interface AuthorizeResult { allowed: boolean; role: "ADMIN" | "EDITOR" | null; grantVersion: number | null }
 export interface AdminAuthDeps {
@@ -63,9 +94,13 @@ export async function verifyAdminActor(
     throw dependencyUnavailable("Admin authorization is not configured.");
   const bytes = fromBase64Url(header);
   if (!bytes) throw unauthenticated("Admin assertion is malformed.");
-  let claims: Record<string, unknown>;
-  try { claims = JSON.parse(decoder.decode(bytes)) as Record<string, unknown>; }
+  let parsed: unknown;
+  try { parsed = JSON.parse(decoder.decode(bytes)); }
   catch { throw unauthenticated("Admin assertion is malformed."); }
+  // A JSON null / scalar / array assertion is unauthenticated, never a 503.
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed))
+    throw unauthenticated("Admin assertion is malformed.");
+  const claims = parsed as Record<string, unknown>;
   const nowSec = Math.floor((deps.now?.() ?? Date.now()) / 1000);
   const { assertionId, actorKind, actorId, grant, grantVersion, aud, iat, exp, nonce } = claims;
   if (!isUuid(assertionId) || (actorKind !== "USER" && actorKind !== "MUSE") ||
@@ -80,6 +115,11 @@ export async function verifyAdminActor(
     throw forbidden("This assertion does not permit the requested action.");
   if (grant !== "ADMIN" && grant !== "EDITOR")
     throw forbidden("A current Admin or Editor grant is required.");
+  const service = typeof claims.service === "string" ? claims.service : null;
+  if (claims.service !== undefined && service === null)
+    throw unauthenticated("Admin assertion is invalid or expired.");
+  if (!roleAllowedForAction(action, grant, actorKind, service))
+    throw forbidden("This assertion does not permit the requested action.");
   const key = await crypto.subtle.importKey(
     "raw", encoder.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
   const expected = new Uint8Array(
@@ -92,13 +132,14 @@ export async function verifyAdminActor(
   catch { throw dependencyUnavailable("Admin authorization is temporarily unavailable."); }
   if (!claimed) throw forbidden("This assertion was already used.");
   const actor: AdminActor = {
-    assertionId, actorKind, actorId, grant,
+    assertionId, actorKind, actorId, grant, service,
     grantVersion: typeof grantVersion === "number" ? grantVersion : null,
   };
   let result: AuthorizeResult;
   try { result = await deps.authorize(actor, action); }
   catch { throw dependencyUnavailable("Grant check is temporarily unavailable."); }
-  if (!result.allowed || (result.role !== "ADMIN" && result.role !== "EDITOR"))
+  if (!result.allowed || (result.role !== "ADMIN" && result.role !== "EDITOR") ||
+      !roleAllowedForAction(action, result.role, actorKind, service))
     throw forbidden("A current Admin or Editor grant is required.");
   return { ...actor, grant: result.role, grantVersion: result.grantVersion };
 }

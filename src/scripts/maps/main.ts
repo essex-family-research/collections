@@ -59,18 +59,22 @@ let all: PublicMap[] = [];
 let results: PublicMap[] = [];
 let view: "grid" | "list" = "grid";
 
-function thumbHtml(m: PublicMap): string {
-  if (member) return `<img src="/api/maps/${encodeURIComponent(m.id)}/image" alt="${esc(m.title)}" loading="lazy">`;
-  if (m.preview === "BLURRED")
-    return `<img src="/api/public/maps/${encodeURIComponent(m.id)}/blurred-preview" alt="${esc(m.title)}" loading="lazy">`;
+function placeholderHtml(): string {
   return `<span class="m-placeholder">${placeholderSvg}<span>Sign in to view this map</span></span>`;
+}
+function thumbHtml(m: PublicMap): string {
+  if (member) return `<img data-thumb src="/api/maps/${encodeURIComponent(m.id)}/image" alt="${esc(m.title)}" loading="lazy">`;
+  if (m.preview === "BLURRED")
+    return `<img data-thumb src="/api/public/maps/${encodeURIComponent(m.id)}/blurred-preview" alt="${esc(m.title)}" loading="lazy">`;
+  return placeholderHtml();
 }
 function metaLine(m: PublicMap): string {
   return [m.date, m.place].filter(Boolean).join(" · ");
 }
 function actionsHtml(m: PublicMap): string {
+  const downloadDisabled = m.downloadRights !== "MEMBERS_DOWNLOAD";
   return `<button type="button" data-action="view" data-id="${esc(m.id)}">View ›</button>
-    <button type="button" data-action="download" data-id="${esc(m.id)}">Download ›</button>`;
+    <button type="button" data-action="download" data-id="${esc(m.id)}"${downloadDisabled ? ' disabled aria-disabled="true" title="Download is not available for this map"' : ""}>Download ›</button>`;
 }
 function render() {
   const grid = $("#maps-grid");
@@ -161,12 +165,15 @@ function paintViewer() {
   if (img.getAttribute("src") !== src) img.src = src;
   img.alt = m.title;
   const fields: [string, string | null][] = [
-    ["Date", m.date], ["Place", m.place], ["Archive", m.archive],
+    ["Title", m.title], ["Date", m.date], ["Place", m.place], ["Archive", m.archive],
     ["Reference", m.reference], ["Collection", m.collection], ["Rights", m.rights],
   ];
   $("#viewer-details-fields").innerHTML = fields.map(([k, v]) =>
     `<div class="m-field"><dt>${k}</dt><dd>${esc(v ?? "To be confirmed")}</dd></div>`).join("");
   $("#viewer-filename").textContent = m.fileName ?? "";
+  const downloadBtn = $<HTMLButtonElement>("#viewer-download");
+  downloadBtn.disabled = m.downloadRights !== "MEMBERS_DOWNLOAD";
+  downloadBtn.setAttribute("aria-disabled", String(downloadBtn.disabled));
   // Fit: shrink so the whole sheet stays inside the frame at any rotation.
   let fit = 1;
   const stage = $("#viewer-stage");
@@ -198,9 +205,11 @@ function paintViewer() {
     $(`#slider-${name}-value`).textContent = display;
   }
 }
+let lastFocused: HTMLElement | null = null;
 function openViewer(id: string) {
   const idx = results.findIndex((m) => m.id === id);
   if (idx < 0) return;
+  lastFocused = document.activeElement as HTMLElement | null;
   openIndex = idx;
   resetViewerState();
   $("#viewer").hidden = false;
@@ -212,6 +221,8 @@ function closeViewer() {
   $("#viewer").hidden = true;
   openIndex = -1;
   document.body.style.overflow = "";
+  lastFocused?.focus?.();
+  lastFocused = null;
 }
 function stepViewer(delta: number) {
   if (!results.length) return;
@@ -228,6 +239,7 @@ function rotateBy(deg: number) {
   paintViewer();
 }
 function downloadMap(m: PublicMap) {
+  if (m.downloadRights !== "MEMBERS_DOWNLOAD") return;
   const a = document.createElement("a");
   a.href = `/api/maps/${encodeURIComponent(m.id)}/download`;
   if (m.fileName) a.download = m.fileName;
@@ -325,11 +337,30 @@ function bind() {
     paintViewer();
   });
   window.addEventListener("resize", () => { if (openIndex >= 0) paintViewer(); });
+  // Member thumbnail denied (403 PRIVATE / rights) or blurred missing:
+  // swap the broken image for the placeholder, never a broken-image icon.
+  document.addEventListener("error", (e) => {
+    const img = e.target as HTMLElement;
+    if (img instanceof HTMLImageElement && img.hasAttribute("data-thumb"))
+      img.outerHTML = placeholderHtml();
+  }, true);
   window.addEventListener("keydown", (e) => {
     if (openIndex < 0) return;
     if (e.key === "Escape") closeViewer();
     else if (e.key === "ArrowLeft") stepViewer(-1);
     else if (e.key === "ArrowRight") stepViewer(1);
+    else if (e.key === "Tab") {
+      // Focus trap: keep Tab cycling inside the modal viewer.
+      const focusable = [...$("#viewer").querySelectorAll<HTMLElement>(
+        'button:not([disabled]), input:not([disabled]), [href], [tabindex]:not([tabindex="-1"])')]
+        .filter((el) => el.offsetParent !== null || el === document.activeElement);
+      if (!focusable.length) return;
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+      else if (!focusable.includes(document.activeElement as HTMLElement)) { e.preventDefault(); first.focus(); }
+    }
   });
 }
 function setView(next: "grid" | "list") {
