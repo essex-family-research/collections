@@ -2,10 +2,10 @@
   "schema": "essex-collections.policy.v1",
   "files": {
     ".github/workflows/auto-merge.yml": "5c2c0561f4e7437b79f35b3dbcaa77c73ce92345399e1f2c5fbd698e4dc1b7ac",
-    ".github/workflows/ci.yml": "765d6458419e5dee3689adc78dca1540d28b48ba9a2acd301f23221cc3486200",
+    ".github/workflows/ci.yml": "c50ce196ff1f8686b49bf9753af028aa9d2d674fa4c46efa7a42a45be2f6a7d0",
     ".github/workflows/nightly.yml": "f601444eea004fb2680788591d3210438baa6e1ad53e38704473e0507461bd94",
     ".github/workflows/production-verify.yml": "7438e4b2a54ca131d5ce9baeb416e7ee041821d089867598ec26b866a9ee1655",
-    "openspec/config.yaml": "7111ea97a4f0931936b8e26b2c6e87067c38c210ceb044b5493eff910e4d615c",
+    "openspec/config.yaml": "6403c7eb02e4c6e5149820beebd273e903c550d84d6749127a920d58c0eba9f9",
     "scripts/ci/aggregate-quality-gate.mjs": "e0ca14905fe89535af6f934a5a6262621e74693e268adbb3feae641e81482b93",
     "scripts/ci/auto-merge.mjs": "462495661354a7ddd628d36e9dc16cd4f67fd3437993992d49750d0ddcf7f3b1",
     "scripts/ci/check-github-settings.mjs": "4447cc36a2236d32a54fdfdbe0d3450a72f2e5ea2bc84e2d5c7f621488b33011",
