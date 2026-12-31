@@ -49,7 +49,7 @@ test('API route change is at least High', () => {
   assert.equal(result.gates.securityAudit, true);
   assert.equal(result.gates.bundleValidation, true);
   assert.equal(result.gates.integrationTests, true);
-  assert.equal(result.gates.independentQa, true);
+  assert.equal(result.gates.independentQa, false);
   // securityReview is Critical-only
   assert.equal(result.gates.securityReview, false);
   assert.ok(validateGates(result.riskLevel, result.gates));
@@ -64,9 +64,18 @@ test('workflow edit is Critical and requires the Full CI Suite', () => {
   const result = classifyChange(loadFixture('workflow-edit'));
   assert.equal(result.riskLevel, 'critical');
   assert.equal(result.fullCiSuite, true);
-  for (const key of GATE_KEYS) {
+  assert.equal(result.gates.independentQa, true);
+  for (const key of MANDATORY_GATES.critical) {
     assert.equal(result.gates[key], true, `critical gate ${key} must be required`);
   }
+});
+
+test('Critical application change does not wait for independent QA', () => {
+  const result = classifyChange(loadFixture('single-line-auth'));
+  assert.equal(result.riskLevel, 'critical');
+  assert.equal(result.gates.independentQa, false);
+  assert.equal(result.gates.securityReview, true);
+  assert.equal(result.gates.integrationTests, true);
 });
 
 test('single-line authorization change is Critical even on a component path', () => {
@@ -170,7 +179,7 @@ test('validateGates rejects a tampered matrix below the floor', () => {
 
 test('mandatory floors are subsets of the full gate key set', () => {
   assert.equal(GATE_KEYS.length, 14);
-  assert.deepEqual([...MANDATORY_GATES.critical], [...GATE_KEYS]);
+  assert.deepEqual([...MANDATORY_GATES.critical], GATE_KEYS.filter((key) => key !== 'independentQa'));
   for (const level of LEVELS) {
     for (const key of MANDATORY_GATES[level]) {
       assert.ok(GATE_KEYS.includes(key), `${level} floor references unknown gate ${key}`);

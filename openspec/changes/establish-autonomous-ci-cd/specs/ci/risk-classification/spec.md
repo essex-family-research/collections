@@ -41,11 +41,11 @@ remains the fallback for diffs without `---`/`+++` headers.
 
 #### Scenario: Added content `++ b/...` cannot re-label an auth edit as docs
 - **WHEN** a change to `src/pages/api/auth.ts` contains an added line whose content is `++ b/docs/notes.md` (rendered as `+++ b/docs/notes.md`)
-- **THEN** the classifier keeps the real path and still assigns High risk with the independent QA gate
+- **THEN** the classifier keeps the real path and still assigns High risk without an independent QA gate
 
 #### Scenario: Removed content `-- a/...` cannot re-label a deleted auth file
 - **WHEN** a deletion of `src/pages/api/auth.ts` contains a removed line whose content is `-- a/docs/notes.md` (rendered as `--- a/docs/notes.md`)
-- **THEN** the classifier keeps the deleted path and still assigns High risk with the independent QA gate
+- **THEN** the classifier keeps the deleted path and still assigns High risk without an independent QA gate
 
 ### Requirement: Deterministic rules are a floor for AI review
 Deterministic rules SHALL establish the minimum risk level. An AI or reviewer

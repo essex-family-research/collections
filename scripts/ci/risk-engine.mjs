@@ -53,10 +53,15 @@ export const MANDATORY_GATES = Object.freeze({
     "bundleValidation",
     "e2e",
     "integrationTests",
-    "independentQa",
   ]),
-  critical: GATE_KEYS,
+  critical: Object.freeze(GATE_KEYS.filter((key) => key !== "independentQa")),
 });
+
+export function isDeliveryPolicyPath(path) {
+  return path.startsWith('.github/') || path.startsWith('scripts/ci/') ||
+    path === 'openspec/config.yaml' || /(^|\/)cloudflare\.config\.(ts|js|mjs)$/.test(path) ||
+    /(^|\/)astro\.config\.(ts|mjs)$/.test(path) || /(^|\/)wrangler[^/]*\.(toml|json|jsonc)$/.test(path);
+}
 
 export function normalizeLevel(level) {
   if (typeof level === "string") {
@@ -422,14 +427,15 @@ export function gatesFor(level, flags = {}) {
       gates.openspecValidation = true;
       gates.bundleValidation = true;
       gates.integrationTests = true;
-      gates.independentQa = true;
       gates.visualQa = uiTouched;
       break;
     case "critical":
       for (const key of GATE_KEYS) gates[key] = true;
+      gates.independentQa = flags.deliveryPolicyTouched === true;
       break;
     default:
       for (const key of GATE_KEYS) gates[key] = true;
+      gates.independentQa = false;
   }
 
   return gates;
@@ -520,7 +526,10 @@ export function classifyChange(input = {}) {
   );
   const touchesUi = paths.some(isUiPath);
 
-  const gates = gatesFor(riskLevel, { uiTouched, openspecTouched });
+  const deliveryPolicyTouched = files.some((file) =>
+    [file.path, file.previousPath, file.previous_path, file.previous_filename]
+      .some((path) => typeof path === 'string' && isDeliveryPolicyPath(path)));
+  const gates = gatesFor(riskLevel, { uiTouched, openspecTouched, deliveryPolicyTouched });
   const rank = RANK[riskLevel];
   const e2eScope = rank <= RANK.medium ? "targeted" : "full";
   const unitScope = rank <= RANK.medium ? "targeted" : "full";
@@ -544,7 +553,7 @@ export function classifyChange(input = {}) {
     aiLevel,
     reasons,
     files: fileReports,
-    flags: { uiTouched, openspecTouched, touchesApi, touchesUi },
+    flags: { uiTouched, openspecTouched, touchesApi, touchesUi, deliveryPolicyTouched },
     scopes: { e2e: e2eScope, unit: unitScope, e2eGrep },
     gates,
     fullCiSuite: riskLevel === "critical",

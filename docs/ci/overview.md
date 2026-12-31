@@ -1,5 +1,7 @@
 # Autonomous CI/CD overview
 
+Current transition: independent QA is required only for delivery-policy changes. Other High/Critical PRs use test results as their merge gate. GitHub native Auto-Merge is not yet configured; the repository currently uses the `workflow_run` merge workflow. The `main` branch has no active protection/ruleset as checked on 2026-12-31.
+
 Collections uses a risk-adaptive, fail-closed delivery pipeline:
 
 ```text

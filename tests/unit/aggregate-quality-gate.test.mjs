@@ -73,17 +73,17 @@ test("Medium risk change passes when targeted gates succeed", () => {
   assert.equal(report.gates.securityAudit.status, STATUS.NOT_REQUIRED);
 });
 
-test("High risk change requires independent QA and security gates", () => {
+test("High risk change requires security gates without a review job", () => {
   const matrix = matrixFor("api-route");
   const report = evaluateQualityGate({ matrix, needs: needsFor(matrix) });
   assert.equal(report.ok, true);
-  assert.equal(report.gates.independentQa.required, true);
+  assert.equal(report.gates.independentQa.required, false);
   assert.equal(report.gates.securityAudit.required, true);
   assert.equal(report.gates.rollbackReadiness.required, false);
   assert.equal(report.gates.rollbackReadiness.status, STATUS.NOT_REQUIRED);
 });
 
-test("Critical change passes only when all 14 jobs succeed", () => {
+test("Critical change passes when all required jobs succeed", () => {
   const matrix = matrixFor("workflow-edit");
   const report = evaluateQualityGate({ matrix, needs: needsFor(matrix) });
   assert.equal(report.ok, true);
@@ -369,7 +369,7 @@ test("mandatory floors align with the workflow job list", () => {
   assert.equal(Object.keys(GATE_TO_JOB).length, GATE_KEYS.length);
   const gates = gatesFor("critical", {});
   assert.equal(
-    Object.values(gates).every((v) => v === true),
+    Object.entries(gates).every(([key, value]) => value === (key !== "independentQa")),
     true,
   );
 });

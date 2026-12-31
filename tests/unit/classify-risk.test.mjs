@@ -234,7 +234,7 @@ test('added content `++ b/...` cannot spoof the path away from an auth file', ()
   );
   const result = classifyChange({ files });
   assert.equal(result.riskLevel, 'high', 'auth-route edit must stay High');
-  assert.equal(result.gates.independentQa, true);
+  assert.equal(result.gates.independentQa, false);
 });
 
 test('removed content `-- a/...` cannot spoof the deleted file path', () => {
@@ -249,7 +249,7 @@ test('removed content `-- a/...` cannot spoof the deleted file path', () => {
   );
   const result = classifyChange({ files });
   assert.equal(result.riskLevel, 'high', 'deleted auth route must stay High');
-  assert.equal(result.gates.independentQa, true);
+  assert.equal(result.gates.independentQa, false);
 });
 
 // ---------------------------------------------------------------------------
@@ -309,7 +309,7 @@ test('CLI --all-gates forces the Full CI Suite regardless of risk level', () => 
   const result = JSON.parse(res.stdout);
   assert.equal(result.riskLevel, 'low'); // level unchanged...
   assert.equal(result.fullCiSuite, true); // ...but every gate is required
-  for (const value of Object.values(result.gates)) assert.equal(value, true);
+  for (const [key, value] of Object.entries(result.gates)) assert.equal(value, key !== "independentQa");
   assert.equal(result.scopes.e2e, 'full');
 });
 

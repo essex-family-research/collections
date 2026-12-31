@@ -269,7 +269,7 @@ function main() {
     const result = classifyChange({ files, aiLevel: args.aiLevel, base, head });
 
     if (args.allGates) {
-      for (const key of GATE_KEYS) result.gates[key] = true;
+      for (const key of GATE_KEYS) result.gates[key] = key !== "independentQa" || result.flags.deliveryPolicyTouched;
       result.scopes = { e2e: "full", unit: "full", e2eGrep: null };
       result.fullCiSuite = true;
       result.reasons.push({
