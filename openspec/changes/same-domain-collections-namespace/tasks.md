@@ -55,7 +55,7 @@
   CORS/CSP/cookie review, and admin/docs/health reachability; verify the
   file contains all six exact route strings and no
   `www.essexfamilyresearch.org/maps*` pattern.
-- [ ] 3.2 Add a comment in `cloudflare.config.ts` pointing to
+- [x] 3.2 Add a comment in `cloudflare.config.ts` pointing to
   `docs/same-domain-routing.md` with the exact route list, adding no
   route keys; verify `npm run build` still succeeds and a grep shows the
   six routes appear only in the doc and the comment, never as config
