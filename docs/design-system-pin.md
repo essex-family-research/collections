@@ -26,10 +26,11 @@ node scripts/check-design-system.mjs \
   --official-manifest https://raw.githubusercontent.com/essex-family-research/essexfr-design-system/b2d2907ba7089553148bb8fc3145822b63000773/dist/manifest.json
 ```
 
-CI runs this check in the typecheck gate before the existing checks. The URL
-uses the immutable canonical Phase 1 commit until the owner merges and creates
-release tag `v1.0.0`; switch to the tag URL as part of the release follow-up.
-The check is CI-only and is not a runtime/build dependency.
+CI runs this check in the build gate before `npm run build` (the build gate
+runs for every risk level, including low-risk non-UI changes). The URL uses the
+immutable canonical Phase 1 commit until the owner merges and creates release
+tag `v1.0.0`; switch to the tag URL as part of the release follow-up. The check
+is CI-only and is not a runtime/build dependency.
 
 ## Updating and rollback
 
