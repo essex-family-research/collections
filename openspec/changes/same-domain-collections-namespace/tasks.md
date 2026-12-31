@@ -115,13 +115,13 @@
 
 ## 6. Gates and delivery
 
-- [ ] 6.1 Run the full local gate set — `npm ci`, `npm run typecheck`,
+- [x] 6.1 Run the full local gate set — `npm ci`, `npm run typecheck`,
   `npm run test:unit`, `npm run openspec:validate`, `npm run build`,
   `npm run bundle:validate`, targeted e2e, and
   `node scripts/ci/classify-risk.mjs --base origin/main --head HEAD` after
   commit; verify every reported gate actually executed successfully (or
   repair at root cause, max 3 CI rounds).
-- [ ] 6.2 Commit on `feat/same-domain-collections-namespace`, push to
+- [x] 6.2 Commit on `feat/same-domain-collections-namespace`, push to
   origin, and open the PR to `main` via `~/.config/github-app/api-org.sh`
   (never `gh`); verify the PR exists and CI check-runs complete on the
   head SHA, repairing failures on the same branch — without merging.
