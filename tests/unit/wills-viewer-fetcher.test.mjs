@@ -31,7 +31,7 @@ test("preflight is a same-origin HEAD through pdfEndpointUrl", async () => {
   assert.equal(result.status, 200);
   assert.equal(calls.length, 1);
   assert.equal(calls[0].url, C.pdfEndpointUrl("abc-123", false));
-  assert.match(calls[0].url, /^\/api\/wills\/abc-123\/pdf\?download=0$/);
+  assert.match(calls[0].url, /^\/collections\/api\/wills\/abc-123\/pdf\?download=0$/);
   assert.ok(
     !calls[0].url.includes("://"),
     "must be a same-origin path, never an absolute/external URL",

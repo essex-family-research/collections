@@ -1,10 +1,17 @@
 ---
-// Public Wills catalogue — prerendered shell (lane A, tasks 2.1–2.4).
-// All result rendering and interaction happens client-side in
-// src/scripts/wills/main.ts; the API is mocked in e2e via contract fixtures.
+// Public Wills catalogue shell (lane A, tasks 2.1–2.4; SSR shell since
+// the same-domain change, see below). All result rendering and interaction
+// happens client-side in src/scripts/wills/main.ts; the API is mocked in
+// e2e via contract fixtures.
 import "../styles/wills.css";
 
-export const prerender = true;
+// SSR (not prerendered) since the same-domain change: the slashless
+// canonical 308 (/wills -> /wills/ with query preserved) and the strict
+// CSP must come from src/middleware.ts deterministically on preview and
+// production alike — the asset layer's html_handling redirect proved to be
+// a 307 in preview (recorded in the change report), so prerendering the
+// shell would make the redirect mechanism platform-dependent.
+export const prerender = false;
 
 const chips = ["Aylett", "Fyfield", "Yeoman", "South Weald"];
 ---
@@ -16,12 +23,26 @@ const chips = ["Aylett", "Fyfield", "Yeoman", "South Weald"];
 			name="viewport"
 			content="width=device-width, initial-scale=1, viewport-fit=cover"
 		/>
-		<link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-		<link rel="icon" href="/favicon.ico" />
+		<link rel="icon" type="image/svg+xml" href="/collections/favicon.svg" />
+		<link rel="icon" href="/collections/favicon.ico" />
 		<meta name="generator" content={Astro.generator} />
 		<title>Wills — Essex Family Research</title>
 		<meta
 			name="description"
+			content="Search historic wills from Essex parishes and beyond by surname, parish, occupation or archive reference."
+		/>
+		<link
+			rel="canonical"
+			href="https://www.essexfamilyresearch.org/wills/"
+		/>
+		<meta
+			property="og:url"
+			content="https://www.essexfamilyresearch.org/wills/"
+		/>
+		<meta property="og:type" content="website" />
+		<meta property="og:title" content="Wills — Essex Family Research" />
+		<meta
+			property="og:description"
 			content="Search historic wills from Essex parishes and beyond by surname, parish, occupation or archive reference."
 		/>
 	</head>
@@ -30,10 +51,10 @@ const chips = ["Aylett", "Fyfield", "Yeoman", "South Weald"];
 			<!-- header — translucent sticky bar (safe-area aware) -->
 			<header class="w-header">
 				<div class="w-header-inner">
-					<span class="w-brand">Essex Family Research</span>
+					<a class="w-brand" href="/wills/">Essex Family Research</a>
 					<nav class="w-nav" aria-label="Sections">
-						<span class="w-nav-current" aria-current="page">Wills</span>
-						<span class="w-nav-item">Maps</span>
+						<a class="w-nav-current" href="/wills/" aria-current="page">Wills</a>
+						<a class="w-nav-item" href="/maps/">Maps</a>
 						<span class="w-nav-item">Learning</span>
 					</nav>
 				</div>

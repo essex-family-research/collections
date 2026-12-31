@@ -7,6 +7,17 @@ export default defineConfig({
 		compatibilityDate: "2026-12-17",
 		compatibilityFlags: ['global_fetch_strictly_public'],
 		entrypoint,
+		// Same-domain www routes are dashboard-managed and intentionally NOT
+		// listed here as active keys: adding them would apply on the next
+		// Workers Builds deploy (the owner's production gate). The exact six
+		// routes to apply later, plus preservation/rollback checklists, live
+		// in docs/same-domain-routing.md:
+		//   www.essexfamilyresearch.org/maps
+		//   www.essexfamilyresearch.org/maps/*
+		//   www.essexfamilyresearch.org/wills
+		//   www.essexfamilyresearch.org/wills/*
+		//   www.essexfamilyresearch.org/collections
+		//   www.essexfamilyresearch.org/collections/*
 		env: {
 			ASSETS: bindings.assets(),
 			// Matches the existing production SESSION KV namespace (Astro adapter

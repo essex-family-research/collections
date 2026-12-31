@@ -114,7 +114,9 @@ test("api docs page gate: guest/member/editor blocked, Admin allowed, down 503",
 });
 
 /* Anti-drift: every real API route must be documented, and every documented
- * operation must exist. Omissions need an allowlist entry with a reason. */
+ * operation must exist. Omissions need an allowlist entry with a reason.
+ * Both trees count: legacy /api/** (service bindings, platform, CI) and the
+ * browser same-domain namespace /collections/api/**. */
 const OMISSIONS = [
   // { path: "/api/example", method: "get", reason: "internal only because ..." },
 ];
@@ -130,7 +132,10 @@ function routeFiles(dir) {
 function realOperations() {
   const pagesDir = fileURLToPath(new URL("../../src/pages/", import.meta.url));
   const ops = new Map();
-  for (const file of routeFiles(join(pagesDir, "api"))) {
+  const routeTrees = ["api", "collections"].flatMap((name) =>
+    routeFiles(join(pagesDir, name)),
+  );
+  for (const file of routeTrees) {
     let route = "/" + relative(pagesDir, file).replace(/\\/g, "/");
     route = route.replace(/\.(ts|astro|js|mjs)$/, "").replace(/\/index$/, "");
     route = route.replace(/\[([^\]]+)\]/g, "{$1}");

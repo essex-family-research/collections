@@ -71,10 +71,10 @@ test("signInUrl keeps safe path, falls back to /wills", () => {
 });
 
 test("pdf endpoint URL is same-origin with download flag", () => {
-  assert.equal(C.pdfEndpointUrl("abc-123", false), "/api/wills/abc-123/pdf?download=0");
-  assert.equal(C.pdfEndpointUrl("abc-123", true), "/api/wills/abc-123/pdf?download=1");
+  assert.equal(C.pdfEndpointUrl("abc-123", false), "/collections/api/wills/abc-123/pdf?download=0");
+  assert.equal(C.pdfEndpointUrl("abc-123", true), "/collections/api/wills/abc-123/pdf?download=1");
   assert.equal(C.pdfEndpointUrl("../../etc/passwd", false),
-    "/api/wills/..%2F..%2Fetc%2Fpasswd/pdf?download=0");
+    "/collections/api/wills/..%2F..%2Fetc%2Fpasswd/pdf?download=0");
 });
 
 test("search-default fixture exposes approved public fields only", () => {

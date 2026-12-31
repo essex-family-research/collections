@@ -12,12 +12,16 @@
 // --- Routes -----------------------------------------------------------------
 
 export const WILLS_PAGE_PATH = "/wills";
-export const SEARCH_ENDPOINT = "/api/wills/search";
+// Browser same-domain namespace (same-domain-collections-namespace): the
+// page only ever calls /collections/api/* so www routing never collides
+// with static-page's root-level API namespace; the legacy API routes stay
+// untouched for service bindings, platform callers and CI health.
+export const SEARCH_ENDPOINT = "/collections/api/wills/search";
 /** Published-only exact detail lookup uses the existing search ingress route. */
 export const SEARCH_ID_PARAM = "id";
-export const FACETS_ENDPOINT = "/api/wills/facets";
+export const FACETS_ENDPOINT = "/collections/api/wills/facets";
 /** Collections-owned in the pilot (see docs/wills-identity-contract.md); platform signs the identity headers. */
-export const PDF_ENDPOINT_PATH = "/api/wills/{id}/pdf";
+export const PDF_ENDPOINT_PATH = "/collections/api/wills/{id}/pdf";
 
 // --- Bounded search input (design: Public API contract) ---------------------
 
@@ -156,7 +160,7 @@ export function signInUrl(returnPath: string): string {
 // --- PDF endpoint contract (collections-owned in the pilot; see design.md) --
 
 export function pdfEndpointUrl(id: string, download: boolean): string {
-  return `/api/wills/${encodeURIComponent(id)}/pdf?download=${download ? 1 : 0}`;
+  return `/collections/api/wills/${encodeURIComponent(id)}/pdf?download=${download ? 1 : 0}`;
 }
 
 export const PDF_STATUS = {

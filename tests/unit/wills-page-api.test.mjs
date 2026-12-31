@@ -91,7 +91,7 @@ test("searchWills parses the search-default contract fixture", async () => {
   assert.equal(result.data.items.length, fx.response.body.items.length);
 
   const requested = new URL(fetchImpl.capture.url, "https://example.test");
-  assert.equal(requested.pathname, "/api/wills/search");
+  assert.equal(requested.pathname, "/collections/api/wills/search");
   assert.equal(requested.searchParams.get("limit"), String(C.SEARCH_DEFAULT_LIMIT));
   assert.equal(requested.searchParams.get("sort"), "surname-az");
   assert.equal(requested.searchParams.get("q"), null);
@@ -218,5 +218,5 @@ test("fetchFacets parses the facets fixture incl. unknown century", async () => 
   assert.ok(result.data.archive.length > 0);
   assert.ok(result.data.century.some((bucket) => bucket.value === C.CENTURY_UNKNOWN));
   const requested = new URL(fetchImpl.capture.url, "https://example.test");
-  assert.equal(requested.pathname, "/api/wills/facets");
+  assert.equal(requested.pathname, "/collections/api/wills/facets");
 });
