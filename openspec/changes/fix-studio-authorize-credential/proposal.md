@@ -59,7 +59,7 @@ None.
   deterministic classifier floors this at **Critical** (confirmed by
   `scripts/ci/classify-risk.mjs` after commit); auth code (`src/lib/`) is
   High. Critical delivery-policy changes are never auto-merged — owner
-  review + independent QA required.
+  owner authorization and exact-head automated checks required; no separate AI review gate.
 - Security boundary: strictly fail-closed and stricter than before — no
   request is sent without a ≥16-char credential, and studio receives the
   exact header it validates on both paths. No secret values are committed,

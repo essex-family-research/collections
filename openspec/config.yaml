@@ -18,8 +18,8 @@ context: |
   - New features, behavior changes, API contracts, database schema, authentication,
     security, or architecture changes require an OpenSpec change.
   - Never commit secrets, never modify sibling Essex Family Search repositories,
-    never bypass protections, and never auto-merge Critical delivery-policy changes
-    without independent QA.
+    and never bypass protections. Critical delivery-policy changes require owner
+    authorization and are never automatically enrolled in Native Auto-Merge.
   - Run the risk-appropriate local quality gates before opening a Pull Request.
   - Engineering Standards v1.0.0 and Shared Design System v1.0.0 are pinned in
     docs/design-system-pin.md (generated under src/generated/design-system/ with

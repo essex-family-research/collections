@@ -1,5 +1,10 @@
 # Auto-merge and delivery proof (2026-12-28/29)
 
+> Historical record only. These runs used the former independent-QA and
+> direct-merger design. That design was retired by `smart-change-aware-ci`;
+> current policy is documented in `docs/ci/overview.md` and
+> `docs/ci/github-settings.md`.
+
 Live status record for the autonomous pipeline: what has been implemented, what
 has been verified live, and what remains unverified. SHAs, run ids, and
 timestamps below were read back from the GitHub API and production HTTP checks

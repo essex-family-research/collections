@@ -19,8 +19,9 @@
   preview probe returns 401 with no spec/bundle reference in the body.
 - [x] 3.1 Run local gates: typecheck, unit tests, OpenSpec validate, build,
   bundle validate, classify-risk; report only executed results.
-- [ ] 3.2 Independent security QA on the exact PR head; repair findings
-  within the agreed cap; verify by QA attestation on that SHA.
-- [ ] 3.3 Michael merge approval (merge deploys production); switches stay
-  OFF. Follow-up (separate change): platform/studio `DOCS_READ` action and
+- [ ] 3.2 Historical: independent QA attestation was superseded by the
+  automated exact-head `CI / tests-passed` check in `smart-change-aware-ci`.
+- [ ] 3.3 Historical owner merge step; ordinary PR merge eligibility now comes
+  from required checks and Native Auto-Merge. Production switches stay OFF.
+  Follow-up (separate change): platform/studio `DOCS_READ` action and
   a docs assertion minting flow for try-it ergonomics.

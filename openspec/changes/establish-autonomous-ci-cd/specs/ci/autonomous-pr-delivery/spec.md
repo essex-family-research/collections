@@ -191,120 +191,54 @@ external/fork pull requests MUST NEVER be auto-merged.
 - **WHEN** the `tests-passed` check-run on the exact head SHA is missing, untrusted, incomplete, or not successful
 - **THEN** auto-merge is skipped with the corresponding guard reason
 
-### Requirement: Independent QA approval required at the exact SHA for auto-merge
-When the classifier required independent QA for the change, the auto-merge
-workflow SHALL additionally require an authenticated APPROVED review on the
-exact head SHA by a trusted QA reviewer distinct from the author; review
-evidence SHALL cover all review pages under a fail-closed cap. Dismissed or
-changes-requested reviews revoke approval; stale or untrusted approvals never
-count; absent or unverifiable review evidence fails closed.
+### Requirement: GitHub Native Auto-Merge uses the test result
+Application PRs MUST use GitHub Native Auto-Merge with the exact required
+`CI / tests-passed` check. No independent QA, AI review, or PR-body attestation
+is a merge requirement. A small enrollment workflow MAY enable Native
+Auto-Merge only after successful CI for a trusted same-repository PR whose
+current head matches the completed run. GitHub remains responsible for current
+required checks, draft state, conflicts, and stale-head rejection.
 
-#### Scenario: Stale or dismissed QA approval blocks auto-merge
-- **WHEN** independent QA is required and the only approval is on an older SHA or has been dismissed
-- **THEN** auto-merge is skipped until a fresh independent approval exists on the exact head SHA
+#### Scenario: Application PR is eligible
+- **WHEN** a trusted same-repository application PR targeting `main` has successful `CI / tests-passed` on its current head
+- **THEN** the enrollment workflow enables GitHub Native Auto-Merge with squash
+- **AND** GitHub merges only while branch protection and mergeability allow it
 
-#### Scenario: QA not required needs no approval
-- **WHEN** the classifier did not require independent QA and the `independent-qa` check is absent or skipped
-- **THEN** auto-merge proceeds without demanding a review approval
+#### Scenario: Untrusted, draft, fork, or stale PR
+- **WHEN** the author is untrusted, the PR is a draft or fork, or the CI SHA no longer matches the PR head
+- **THEN** automatic enrollment is skipped
 
-#### Scenario: Random public approver never counts
-- **WHEN** independent QA is required and the approval on the exact head SHA is from a reviewer outside the trusted allowlist, even if the PR body names that reviewer
-- **THEN** auto-merge is skipped with a QA-approval reason
+#### Scenario: Test result is absent or unsuccessful
+- **WHEN** the exact-head `CI / tests-passed` result is missing, failed, cancelled, or incomplete
+- **THEN** the enrollment workflow does not enable Native Auto-Merge
 
-#### Scenario: Self-approval never counts (no interim exception)
-- **WHEN** the PR author and the approving reviewer are the same identity (including any QA bot identity such as `michael-ai-agent[bot]` or `michael-ai-qa[bot]`), even when the attestation contains `- QA-Session: independent` with the exact commit/verdict/reviewer match
-- **THEN** the approval does not count and auto-merge is skipped — author must differ from reviewer unconditionally; the second QA identity `michael-ai-qa[bot]` satisfies QA for bot-authored PRs instead
+### Requirement: Delivery-policy changes need owner enrollment
+Changes to workflows, CI scripts, branch protection, policy configuration,
+deployment configuration, or security controls MUST NOT be automatically
+enrolled. An owner may enable Native Auto-Merge after reviewing the exact
+change and its automated policy/security results. No merge script may call a
+direct merge API or bypass required branch protection.
 
-### Requirement: Latest decisive review governs; any changes-requested blocks
-The independent-QA gate and auto-merge SHALL order review evidence
-defensively by submission time (tie-broken by review id) and evaluate each
-reviewer's latest decisive review. While ANY reviewer's latest decisive
-review is CHANGES_REQUESTED — trusted or not — the gate and auto-merge SHALL
-block, even when another trusted approval stands. A DISMISSED latest review
-removes that reviewer's approval entirely; a trusted approval on the exact
-head SHA remains required.
+#### Scenario: Critical policy change is excluded from automation
+- **WHEN** changed-file evidence includes a current or previous delivery-policy path
+- **THEN** the enrollment workflow skips the PR with an owner-enrollment reason
 
-#### Scenario: Changes-requested from any reviewer blocks despite a trusted approval
-- **WHEN** independent QA is required, a trusted reviewer has approved the exact head SHA, and another reviewer's latest decisive review is CHANGES_REQUESTED
-- **THEN** auto-merge is skipped with a changes-requested reason until that review is resolved
+#### Scenario: Rename-away still counts as a policy change
+- **WHEN** a delivery-policy file is renamed to a non-policy path
+- **THEN** `previous_filename` evidence keeps it outside automatic enrollment
 
-#### Scenario: Latest decisive review wins regardless of evidence order
-- **WHEN** a reviewer's chronologically latest review is listed before an older review of theirs in the fetched evidence
-- **THEN** the gate evaluates the chronologically latest review, not the array position
+#### Scenario: Unverifiable changed-file evidence
+- **WHEN** changed-file evidence is missing, cannot be read, or exceeds the accepted limit
+- **THEN** the enrollment workflow skips the PR
 
-### Requirement: Delivery-policy changes are never auto-merged
-Auto-merge SHALL fetch the PR changed-file list from the GitHub API and
-refuse to merge any PR touching a delivery-policy path — `.github/**` (incl.
-policy manifest), `scripts/ci/**`, `openspec/config.yaml`,
-`cloudflare.config.{ts,js,mjs}`, `astro.config.{mjs,ts}`, or
-`wrangler*.{toml,json,jsonc}` in any directory — even when every check is
-green. Evidence MUST include `previous_filename` so rename-away changes
-block. Missing, unverifiable, or over-limit (>300 files) evidence MUST fail
-closed.
+### Requirement: Review events do not rerun CI
+The CI workflow MUST NOT rerun solely because a PR review was submitted,
+dismissed, or edited. Review state is not part of application merge
+eligibility; all test results are anchored to the exact commit SHA.
 
-#### Scenario: Workflow-touching PR blocked even all-green
-- **WHEN** a trusted, fully green PR changes a file under `.github/`
-- **THEN** auto-merge is skipped with a delivery-policy reason
-
-#### Scenario: Renaming a delivery-policy file away is blocked
-- **WHEN** a trusted, fully green PR renames `.github/workflows/ci.yml` (or another delivery-policy path) to a non-policy path, so only `previous_filename` carries the old path
-- **THEN** auto-merge is skipped with a delivery-policy reason
-
-#### Scenario: CI script change blocked
-- **WHEN** a fully green PR changes a file under `scripts/ci/`
-- **THEN** auto-merge is skipped with a delivery-policy reason
-
-#### Scenario: Nested wrangler config blocked
-- **WHEN** a fully green PR changes a wrangler config in any directory, such as `config/deploy/wrangler.toml`
-- **THEN** auto-merge is skipped with a delivery-policy reason
-
-#### Scenario: Normal docs or src PR is allowed
-- **WHEN** a fully green PR changes only documentation or `src/` paths
-- **THEN** the delivery-policy guard does not block the merge
-
-#### Scenario: Unverifiable file list fails closed
-- **WHEN** the changed-file list cannot be fetched or the PR changes more than the accepted file limit
-- **THEN** auto-merge is skipped with a file-evidence reason
-
-#### Scenario: Bootstrap delivery PR merges via the owner-authorized manual path
-- **WHEN** the bootstrap Pull Request introduces the delivery-policy files themselves
-- **THEN** it is merged by the agent through the gated manual merge path with Critical review and independent QA, never by the auto-merge workflow
-
-### Requirement: Merge evidence is re-verified immediately before merging
-Immediately before the merge call, the auto-merge workflow SHALL re-fetch the
-PR, its check-runs, reviews, and changed files and re-run the full decision.
-A head SHA that moved since the triggering workflow_run payload, a
-`mergeable` value other than `true` (`null`, `false`, or absent), or any
-newly failing guard MUST skip the merge
-(exit 0 with a reason); the merge request itself is guarded with the exact
-head SHA.
-
-#### Scenario: Head moved since the workflow_run payload blocks
-- **WHEN** the PR head SHA differs from the head SHA carried by the triggering workflow_run payload
-- **THEN** auto-merge is skipped with a stale-evidence reason and the newer completed run re-evaluates
-
-#### Scenario: Mergeability not true blocks
-- **WHEN** GitHub reports `mergeable=null`, `mergeable=false`, or no `mergeable` value at decision or merge time
-- **THEN** auto-merge is skipped with a mergeability reason (pending or not-true)
-
-#### Scenario: Freshness re-check catches drift
-- **WHEN** any guard passes on the first read but fails on the immediate pre-merge re-fetch
-- **THEN** the merge is skipped with the freshly failing guard's reason
-
-### Requirement: Re-run CI on review submission and dismissal
-CI SHALL also run for submitted and dismissed pull request review
-events on pull requests targeting `main`, classifying them exactly like pull
-requests (adaptive diff, never the forced Full CI Suite), so a QA approval or
-its dismissal re-evaluates the independent-QA gate against the current head.
-Review-body edits (`edited`) MUST NOT re-trigger CI.
-
-#### Scenario: Approval re-runs the independent QA gate
-- **WHEN** an independent QA approval is submitted for a PR targeting `main`
-- **THEN** CI reruns and the independent QA check evaluates the authenticated review on the exact head commit
-
-#### Scenario: Dismissed approval revokes the gate on rerun
-- **WHEN** a previously approving review is dismissed
-- **THEN** the review-triggered CI rerun fails the independent QA gate until a fresh approval exists
+#### Scenario: Review does not trigger another CI run
+- **WHEN** a review is submitted, dismissed, or edited on a PR
+- **THEN** the workflow does not schedule a review-triggered CI rerun
 
 ### Requirement: Durable task ledger
 The system SHALL maintain a durable task ledger recording task id, OpenSpec
