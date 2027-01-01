@@ -390,12 +390,16 @@ export function gatesFor(level, flags = {}) {
   const gates = Object.fromEntries(GATE_KEYS.map((k) => [k, false]));
   const impact = flags.impact ?? {};
   const known = flags.impactKnown === true;
-  const full = lv === "critical" || !known;
-  gates.install = full || impact.frontend || impact.backend || impact.dependencies;
+  // Risk severity does not imply that every subsystem is affected. Run the
+  // full suite only when change impact is unknown or explicitly forced; a
+  // Critical UI/policy/dependency change still gets the checks relevant to
+  // its impact without silently pulling in unrelated database tests.
+  const full = flags.fullCiSuite === true || !known;
+  gates.install = full || impact.frontend || impact.backend || impact.dependencies || flags.deliveryPolicyTouched;
   gates.dependencyIntegrity = full || impact.dependencies;
   gates.securityAudit = full || impact.dependencies || impact.security;
   gates.typecheck = full || impact.frontend || impact.backend;
-  gates.unitTests = full || impact.frontend || impact.backend || impact.database;
+  gates.unitTests = full || impact.frontend || impact.backend || impact.database || impact.dependencies || flags.deliveryPolicyTouched;
   gates.openspecValidation = openspecTouched;
   gates.build = full || impact.frontend || impact.backend || impact.styles || impact.dependencies;
   gates.bundleValidation = full || impact.backend || impact.dependencies;
@@ -512,9 +516,8 @@ export function classifyChange(input = {}) {
   };
   const impactKnown = files.length > 0 && files.every((f) => PATH_RULES.some((r) => r.test(String(f.path ?? ""))));
   const gates = gatesFor(riskLevel, { uiTouched, openspecTouched, deliveryPolicyTouched, impact, impactKnown });
-  const rank = RANK[riskLevel];
-  const e2eScope = rank <= RANK.medium ? "targeted" : "full";
-  const unitScope = rank <= RANK.medium ? "targeted" : "full";
+  const e2eScope = !impactKnown || (impact.frontend && impact.backend) ? "full" : "targeted";
+  const unitScope = impactKnown ? "targeted" : "full";
 
   // Targeted E2E grep: UI-only -> @home, API-only -> @health, docs/other ->
   // @smoke, mixed UI+API or High/Critical -> full suite (null grep).
@@ -539,6 +542,6 @@ export function classifyChange(input = {}) {
     flags: { uiTouched, openspecTouched, touchesApi, touchesUi, deliveryPolicyTouched },
     scopes: { e2e: e2eScope, unit: unitScope, e2eGrep },
     gates,
-    fullCiSuite: riskLevel === "critical",
+    fullCiSuite: !impactKnown,
   };
 }

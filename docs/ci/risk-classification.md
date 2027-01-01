@@ -14,7 +14,7 @@
 | Database query/schema | Database and integration checks plus affected application tests |
 | Authentication/authorization | Security, database/integration when affected, and affected E2E |
 | Dependency/lockfile | Install and lockfile integrity, security audit, affected tests and build |
-| CI/CD policy | Full relevant suite, policy integrity and security scan |
+| CI/CD policy | Policy integrity and security scan, plus regression tests affected by the changed policy |
 | Unknown/ambiguous | Full relevant automated suite; a required unavailable environment blocks |
 
 `NOT REQUIRED` jobs do not block. A required job that fails, is cancelled, is unexpectedly skipped, or lacks its required configuration cannot pass. The aggregator reclassifies the raw `diffFiles` from the matrix and blocks if selected gates do not match the deterministic expected matrix.
@@ -25,7 +25,7 @@ Database unit tests use mocks and fixtures. The database integration test uses `
 
 ## Targeted E2E
 
-The classifier selects `@home` for UI-only changes and `@health` for API-only changes. Mixed frontend/backend and security-impact changes expand to the full relevant E2E suite. CSS changes additionally select `@visual` checks.
+The classifier selects `@home` for UI-only changes and `@health` for API-only changes. Mixed frontend/backend changes expand to the full relevant E2E suite. CSS changes additionally select `@visual` checks. Risk labels alone do not expand test scope; unknown impact does.
 
 ## CLI
 
