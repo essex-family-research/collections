@@ -459,8 +459,14 @@ jobs:
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22.24.0
+      - name: Download classification artifact
+        uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5.0.0
+        with:
+          name: risk
+          path: classification
       - name: Aggregate required test results
         env:
-          RISK_MATRIX: ${{ needs.classify.outputs.matrix }}
-          NEEDS_JSON: ${{ toJSON(needs) }}
-        run: node scripts/ci/aggregate-test-results.mjs
+          RISK_MATRIX_FILE: classification/risk.json
+          NEEDS_JSON: >-
+            {"classify":{"result":"${{ needs.classify.result }}"},"install":{"result":"${{ needs.install.result }}"},"dependency-integrity":{"result":"${{ needs['dependency-integrity'].result }}"},"security-audit":{"result":"${{ needs['security-audit'].result }}"},"typecheck":{"result":"${{ needs.typecheck.result }}"},"unit-tests":{"result":"${{ needs['unit-tests'].result }}"},"openspec-validation":{"result":"${{ needs['openspec-validation'].result }}"},"build":{"result":"${{ needs.build.result }}"},"cloudflare-bundle":{"result":"${{ needs['cloudflare-bundle'].result }}"},"e2e":{"result":"${{ needs.e2e.result }}"},"visual-qa":{"result":"${{ needs['visual-qa'].result }}"},"integration-tests":{"result":"${{ needs['integration-tests'].result }}"},"security-review":{"result":"${{ needs['security-review'].result }}"},"rollback-readiness":{"result":"${{ needs['rollback-readiness'].result }}"}}
+        run: node scripts/ci/aggregate-test-results.mjs --matrix-file "$RISK_MATRIX_FILE"
