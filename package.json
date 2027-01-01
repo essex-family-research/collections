@@ -23,7 +23,6 @@
     "ci:aggregate": "node scripts/ci/aggregate-test-results.mjs",
     "ci:verify-production": "node scripts/ci/verify-production.mjs",
     "ci:rollback": "node scripts/ci/rollback.mjs",
-    "ci:merge": "node scripts/ci/merge-pr.mjs",
     "ci:ledger": "node scripts/ci/task-ledger.mjs",
     "ci:github-settings": "node scripts/ci/check-github-settings.mjs",
     "ci:configure-cloudflare": "node scripts/ci/configure-cloudflare-builds.mjs"

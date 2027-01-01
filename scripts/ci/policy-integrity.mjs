@@ -20,7 +20,7 @@
  * Free plan with a private repo there are no server-side rulesets, so this
  * check runs from the PR's own merge ref. It is a detection + evidence
  * mechanism; the independent control that can actually refuse a merge lives
- * in scripts/ci/merge-pr.mjs, which re-derives classification locally.
+ * in scripts/ci/classify-risk.mjs, which re-derives the full diff locally.
  *
  * Usage:
  *   node scripts/ci/policy-integrity.mjs [--base origin/main]

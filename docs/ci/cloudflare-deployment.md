@@ -119,8 +119,7 @@ unverified (Builds API 403 — see below).
   `var COMMIT = "<sha>"`; unset → `var COMMIT = "unknown"`; empty string →
   `var COMMIT = ""`. **No code path in this repository can emit `"main"`** —
   the only `"main"` literals are the production-branch defaults in
-  `scripts/ci/configure-cloudflare-builds.mjs:18` and the auto-merge dispatch
-  ref in `scripts/ci/auto-merge.mjs:667`, neither of which feeds the build
+  `scripts/ci/configure-cloudflare-builds.mjs:18`; neither value feeds the build
   environment.
 - Therefore the production build container resolved
   `PUBLIC_COMMIT_SHA=$WORKERS_CI_COMMIT_SHA npm run build` with
