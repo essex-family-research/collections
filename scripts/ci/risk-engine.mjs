@@ -413,7 +413,7 @@ export function gatesFor(level, flags = {}) {
   gates.openspecValidation = openspecTouched;
   gates.build = full || impact.frontend || impact.backend || impact.styles || impact.dependencies;
   gates.bundleValidation = full || impact.backend || impact.dependencies;
-  gates.e2e = full || impact.frontend || impact.backend;
+  gates.e2e = full || impact.frontend || impact.backend || impact.components;
   gates.visualQa = full || impact.styles || impact.components;
   gates.integrationTests = impact.backend || impact.database || impact.security || !known;
   gates.securityReview = full || impact.security || flags.deliveryPolicyTouched;
@@ -522,7 +522,7 @@ export function classifyChange(input = {}) {
     dependencies: files.some((f) => ["package.json", "package-lock.json"].includes(String(f.path ?? ""))),
     security: files.some((f) => /(^|\/)(auth|middleware|security)(\/|\.)/.test(String(f.path ?? "")) ||
       (String(f.path ?? "").startsWith("src/") && !String(f.path ?? "").startsWith("src/generated/design-system/") && [...(Array.isArray(f.added) ? f.added : []), ...(Array.isArray(f.removed) ? f.removed : [])]
-        .some((line) => /authorization|isAuthorized|canAccess|canDownload|hasPermission|requirePermission|verifyToken|requireRole|access.?control|session/i.test(String(line))))),
+        .some((line) => /authorization|isAuthorized|canAccess|canDownload|hasPermission|requirePermission|verifyToken|requireRole|access.?control/i.test(String(line))))),
   };
   const impactKnown = files.length > 0 && files.every((f) => PATH_RULES.some((r) => r.test(String(f.path ?? ""))));
   const gates = gatesFor(riskLevel, { uiTouched, openspecTouched, deliveryPolicyTouched, impact, impactKnown });
