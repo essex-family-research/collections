@@ -375,16 +375,34 @@ function runBlockRanges(lines) {
   return ranges;
 }
 
+/**
+ * Tolerant job-boundary line: ANY 2-space-indented `key:` line under
+ * `jobs:` starts a new job slice. The match deliberately stops at the
+ * colon so trailing whitespace, a trailing `# comment`, and any other
+ * same-line suffix are tolerated, and quoted keys ('name': / "name":)
+ * are accepted with quotes stripped from the parsed name. A strict
+ * `key:$` regex misses decorated headers such as `  leak_job: # sneaky`,
+ * which swallows the following job into the previous slice and would
+ * wrongly count an approved-form env line inside it as THE approved
+ * occurrence. Valid GitHub job IDs: letters, digits, underscore,
+ * hyphen; must start with a letter or underscore. No `g` flag, so
+ * exec()ing it per line carries no lastIndex state.
+ */
+const JOB_HEADER_RE =
+  /^ {2}('([A-Za-z_][A-Za-z0-9_-]*)'|"([A-Za-z_][A-Za-z0-9_-]*)"|([A-Za-z_][A-Za-z0-9_-]*)):/;
+const jobHeaderName = (m) => m[2] ?? m[3] ?? m[4];
+
 /** Job slices of the `jobs:` section: [{ name, start, end }] (0-based lines). */
 function jobSlices(lines) {
-  const jobsStart = lines.findIndex((l) => l === "jobs:");
+  // Tolerate the same decorations on the `jobs:` section anchor itself;
+  // if it is ever unrecognized the guard fails closed (no slices => no
+  // approved line => violation), never open.
+  const jobsStart = lines.findIndex((l) => /^jobs:/.test(l));
   if (jobsStart === -1) return [];
   const headers = [];
   for (let i = jobsStart + 1; i < lines.length; i++) {
-    // Valid GitHub job IDs: letters, digits, underscore, hyphen;
-    // must start with a letter or underscore.
-    const m = /^ {2}([A-Za-z_][A-Za-z0-9_-]*):$/.exec(lines[i]);
-    if (m) headers.push({ name: m[1], line: i });
+    const m = JOB_HEADER_RE.exec(lines[i]);
+    if (m) headers.push({ name: jobHeaderName(m), line: i });
   }
   return headers.map((h, i) => ({
     name: h.name,
@@ -785,12 +803,98 @@ test("guard rejects the approved env line in a job with a mixed-case/underscore 
   );
 });
 
+// ---------------------------------------------------------------------------
+// Job-boundary tolerance (re-QA, 2027-01-01): a decorated job header
+// declared AFTER integration-tests must still split the slice, so the
+// approved-form env line inside it never counts as THE approved occurrence.
+// Each fixture's ONLY approved-form env line sits in the second job — the
+// strict `key:$` regex swallowed that job into the integration-tests slice
+// and wrongly accepted the line (allowedCount === 1, zero violations).
+// ---------------------------------------------------------------------------
+
+/**
+ * Workflow whose only approved-form env line sits inside a second job
+ * declared after integration-tests, using the given (possibly decorated)
+ * job header line. The guard must reject it: that line may count only
+ * inside the real integration-tests job slice.
+ */
+function workflowWithLeakJobHeader(headerLine) {
+  return [
+    "name: CI",
+    "",
+    "on: pull_request",
+    "",
+    "jobs:",
+    "  integration-tests:",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - name: Integration tests",
+    "        run: npm run test:integration",
+    headerLine,
+    "    runs-on: ubuntu-latest",
+    "    env:",
+    "      WILLS_DEV_DATABASE_URL: ${{ secrets.WILLS_DEV_DATABASE_URL }}",
+    "    steps:",
+    "      - name: Leak",
+    "        run: npm test",
+    "",
+  ].join("\n");
+}
+
+function assertLeakJobRejected(text, jobName, label) {
+  const violations = findSecretViolations(text);
+  assert.ok(violations.length > 0, `${label}: leak job must fail the guard`);
+  assert.ok(
+    violations.some((v) => v.includes(`found in job: ${jobName}`)),
+    `${label}: ${violations.join("\n")}`,
+  );
+  assert.ok(
+    violations.some((v) => v.includes("found 0")),
+    `${label}: ${violations.join("\n")}`,
+  );
+}
+
+test("guard rejects the approved env line in a job header with a trailing comment", () => {
+  assertLeakJobRejected(
+    workflowWithLeakJobHeader("  leak_job: # sneaky"),
+    "leak_job",
+    "job header with trailing comment",
+  );
+});
+
+test("guard rejects the approved env line under a job header with trailing spaces", () => {
+  assertLeakJobRejected(
+    workflowWithLeakJobHeader("  leak_spaced:   "),
+    "leak_spaced",
+    "job header with trailing whitespace",
+  );
+});
+
+test("guard rejects the approved env line under a quoted job header", () => {
+  assertLeakJobRejected(
+    workflowWithLeakJobHeader("  'leak_quoted':"),
+    "leak_quoted",
+    "single-quoted job header",
+  );
+  assertLeakJobRejected(
+    workflowWithLeakJobHeader('  "leak_quoted":'),
+    "leak_quoted",
+    "double-quoted job header",
+  );
+});
+
 test("gate jobs run only under classifier control", () => {
-  const headerRe = /\n {2}([a-z][a-z0-9-]*):\n/g;
-  const headers = [...workflow.matchAll(headerRe)].map((m) => ({
-    name: m[1],
-    index: m.index,
-  }));
+  // Same tolerant job-boundary logic as jobSlices()/JOB_HEADER_RE — any
+  // 2-space-indented `key:` line, trailing whitespace / `# comment` and
+  // quoted keys honored — but scanned over the raw workflow text with the
+  // character offset of the preceding newline, which the slices below use.
+  const headers = [];
+  let offset = 0;
+  for (const line of workflow.split("\n")) {
+    const m = JOB_HEADER_RE.exec(line);
+    if (m) headers.push({ name: jobHeaderName(m), index: offset - 1 });
+    offset += line.length + 1;
+  }
   const sliceFor = (name) => {
     const i = headers.findIndex((h) => h.name === name);
     assert.ok(i !== -1, `job ${name} missing`);
