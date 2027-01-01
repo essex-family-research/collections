@@ -39,7 +39,7 @@ const personSvg =
       <a class="brand" href="/">
         <img
           class="logoImg"
-          src="/wood-logo.png"
+          src="/collections/wood-logo.png"
           width="36"
           height="36"
           alt="Essex Family Research logo"
@@ -195,83 +195,3 @@ const personSvg =
     </div>
   </section>
 </header>
-
-<script>
-  // Dropdown behaviour, exactly per the approved mockup: hover opens
-  // (hover-capable pointers only), click toggles, mouseleave on the header
-  // closes, outside click closes, Escape closes, only one panel open at a
-  // time, aria-expanded tracks state. Hover opens only the nav menus
-  // (Collections / Mysteries); the account avatar and burger are
-  // click/tap-only. Burger and avatar exclude hover by trigger placement.
-  const top = document.getElementById("ef-top");
-  if (top) {
-    const triggers = Array.from(
-      top.querySelectorAll<HTMLElement>("[data-menu]"),
-    );
-    const panels = Array.from(top.querySelectorAll<HTMLElement>(".mega"));
-    let openName: string | null = null;
-    const canHover = () => window.matchMedia("(hover:hover)").matches;
-
-    const setExpanded = (name: string | null) => {
-      for (const t of triggers)
-        t.setAttribute("aria-expanded", String(t.dataset.menu === name));
-    };
-
-    // `menu-open` goes on <html> too: html-level overflow-x:clip is what
-    // keeps the scale(1.04) page blur from creating a horizontal scrollbar.
-    const setMenuOpen = (open: boolean) => {
-      document.body.classList.toggle("menu-open", open);
-      document.documentElement.classList.toggle("menu-open", open);
-    };
-
-    const closeAll = () => {
-      for (const p of panels) p.classList.remove("open");
-      setMenuOpen(false);
-      openName = null;
-      setExpanded(null);
-    };
-
-    const openMenu = (name: string) => {
-      const panel = document.getElementById(`mega-${name}`);
-      if (!panel) return;
-      if (openName === name) {
-        closeAll();
-        return;
-      }
-      closeAll();
-      panel.classList.add("open");
-      setMenuOpen(true);
-      openName = name;
-      setExpanded(name);
-    };
-
-    for (const t of triggers) {
-      const name = t.dataset.menu ?? "";
-      if (t.closest("nav")) {
-        t.addEventListener("mouseenter", () => {
-          if (canHover() && openName !== name) openMenu(name);
-        });
-      }
-      t.addEventListener("click", (e) => {
-        e.stopPropagation();
-        openMenu(name);
-      });
-    }
-
-    top.addEventListener("mouseleave", () => {
-      if (canHover()) closeAll();
-    });
-    document.addEventListener("click", (e) => {
-      const target = e.target as HTMLElement | null;
-      if (!target?.closest("#ef-top")) closeAll();
-    });
-    document.addEventListener("keydown", (e) => {
-      if (e.key !== "Escape") return;
-      // Escape closes AND returns focus to the trigger that opened the
-      // panel — dismissal must not drop keyboard focus onto <body> (QA N1).
-      const wasOpen = openName;
-      closeAll();
-      if (wasOpen) triggers.find((t) => t.dataset.menu === wasOpen)?.focus();
-    });
-  }
-</script>

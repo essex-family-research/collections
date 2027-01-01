@@ -10,6 +10,8 @@
  * route.
  */
 
+import "../menubar.ts";
+
 export interface PublicMap {
   id: string;
   kind: "MAP";
