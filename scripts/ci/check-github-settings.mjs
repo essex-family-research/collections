@@ -65,8 +65,8 @@ export function evaluateSettings(input) {
     blockers.push({
       id: "delete-branch-on-merge-off",
       detail:
-        "delete_branch_on_merge is false; merge-pr compensates with --delete-branch on every merge.",
-      fallback: "scripts/ci/merge-pr.mjs always passes --delete-branch.",
+        "delete_branch_on_merge is false; merged PR branches will remain in the repository.",
+      fallback: "GitHub repository settings must enable automatic deletion of merged branches.",
     });
   }
 

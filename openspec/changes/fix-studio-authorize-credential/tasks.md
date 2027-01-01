@@ -23,6 +23,6 @@
 - [x] 3.1 Add this OpenSpec change and run local gates: typecheck, unit
   tests, `openspec validate --all --strict`, build, bundle validate, and
   classify risk after commit; report only executed results.
-- [ ] 3.2 Independent QA + owner merge of the PR (Critical floor:
-  `cloudflare.config.ts`; never auto-merged). Coordinator pushes and opens
+- [ ] 3.2 Owner-authorized merge after exact-head automated checks pass
+  (Critical floor: `cloudflare.config.ts`; never auto-enrolled). Coordinator pushes and opens
   the PR; this task does not push, merge, or deploy.

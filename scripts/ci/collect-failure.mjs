@@ -40,7 +40,7 @@ const PATTERNS = [
   { cause: 'test', re: /\b(\d+ failed|failing tests?:|\d+\)\s+.*test)\b/i },
   { cause: 'code', re: /\b(error TS\d+|TypeError|ReferenceError|SyntaxError|Cannot find module|is not a function|UnhandledPromiseRejection|ELIFECYCLE|exit code 1)\b/ },
   { cause: 'code', re: /\b(npm ERR!|astro: error|vite: error|Build failed|Failed to compile)\b/i },
-  { cause: 'policy', re: /\b(policy-integrity|matrix-below-floor|security-scan: \d+ finding|classify-risk: error|independent-qa: ok=false|lockfile integrity)\b/ },
+  { cause: 'policy', re: /\b(policy-integrity|matrix-below-floor|security-scan: \d+ finding|classify-risk: error|lockfile integrity)\b/ },
 ];
 
 export function classifyRootCause(text) {

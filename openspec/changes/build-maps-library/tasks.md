@@ -5,7 +5,7 @@ Execution rule: integrator completes group 1, then lanes A/B/C work concurrently
 ## External prerequisites (blockers, not Collections task progress)
 
 - Platform must serve member-checked originals/tiles from private `essex-archives/maps/`; direct anonymous R2 access and the old `essex-media/media/astro-public/maps/` path must not expose originals.
-- Critical delivery-policy, protected `main`, independent QA, Cloudflare routing and Workers Builds blockers in `docs/ci/overview.md` must be resolved before merge/deployment.
+- Critical delivery-policy owner authorization, protected `main`, Cloudflare routing and Workers Builds checks in `docs/ci/overview.md` must be resolved before merge/deployment. Independent QA is not a gate.
 
 ## 1. Integrator: freeze boundaries and fixtures
 

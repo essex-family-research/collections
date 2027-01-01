@@ -1,5 +1,7 @@
 # Proposal
 
+> **Policy update:** The independent-QA allowlist, review attestation, review-triggered rerun, and direct merge requirements described in this historical proposal were superseded by `smart-change-aware-ci`. Current merge policy is defined by that change and the current `CI / tests-passed` workflow.
+
 ## Why
 
 Collections currently has no CI/CD: no `.github/workflows`, no tests, no risk

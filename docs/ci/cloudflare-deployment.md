@@ -86,6 +86,44 @@ npx cf deploy --prebuilt --tag "$WORKERS_CI_COMMIT_SHA"
 - The `cf` 1.4.0 CLI confirms `deploy --prebuilt --tag` flags; `cf deploy`
   without `--dry-run` replaces active traffic, and `--force` must not be used.
 
+### Temporary `cf@1.4.0` compatibility patch for workers-sdk #16167
+
+The project pins `cf` to exactly `1.4.0` while the upstream strict Dashboard
+configuration comparator mishandles the Workers API's default
+`services[].environment: "production"` metadata. On clean installs,
+`scripts/ci/patch-cf-16167.mjs` applies a source-hash-checked patch to the
+published comparator bundle. It treats that one remote default as equivalent
+to an omitted local environment **only when the unique service binding has an
+identical binding name and every remaining field matches**. The original
+published comparator still checks the rest of the Worker configuration.
+
+The patch does not change the generated binding or upload serialization: the
+local `STUDIO` binding remains targeted at `editorial-studio-preview`, with no
+Worker rename or `--force`. The Workers API documents `production` as the
+default service-binding environment. Target, entrypoint, non-default
+environment, binding removal, vars, and other configuration differences
+remain subject to the published strict comparison. Duplicate or malformed
+service bindings are not normalized. If the pinned package's bundle hash or
+comparator anchor differs, installation fails closed.
+
+Regression tests import and execute the actual `cf@1.4.0` published comparator
+after patching (`tests/unit/cf-16167.test.mjs`). On authorized temporary
+Workers, the caller was deployed from the Dashboard with
+`CF_BINDING_TEST=dashboard-test`; its version metadata reported `source:
+"dash"` and `STUDIO -> studio-cf-binding-test` with
+`environment: "production"`. The unpatched CLI then reproduced the exact
+production failure and aborted before upload, leaving the version list
+unchanged. With the pinned patch, two subsequent CLI uploads both succeeded
+without `--force`; both retained the exact target, production environment, and
+test variable. The caller returned HTTP 200 with the target's test response.
+The temporary Workers were deleted and an account inventory confirmed their
+absence while `collections` and `editorial-studio-preview` remained present.
+
+When Cloudflare ships an official fix, update the exact `cf` pin and lockfile.
+The postinstall patch is version-scoped and becomes a no-op for any version
+other than `1.4.0`; then remove the patch script, its regression test, and this
+section after confirming the upstream comparator covers the same cases.
+
 Required values are `CF_ACCOUNT_ID`, `CF_WORKER_NAME`, `GITHUB_REPOSITORY`,
 `CLOUDFLARE_API_TOKEN`, and the GitHub repository variable `PRODUCTION_URL`.
 Production credentials must never be available to pull-request code. The
@@ -119,8 +157,7 @@ unverified (Builds API 403 — see below).
   `var COMMIT = "<sha>"`; unset → `var COMMIT = "unknown"`; empty string →
   `var COMMIT = ""`. **No code path in this repository can emit `"main"`** —
   the only `"main"` literals are the production-branch defaults in
-  `scripts/ci/configure-cloudflare-builds.mjs:18` and the auto-merge dispatch
-  ref in `scripts/ci/auto-merge.mjs:667`, neither of which feeds the build
+  `scripts/ci/configure-cloudflare-builds.mjs:18`; neither value feeds the build
   environment.
 - Therefore the production build container resolved
   `PUBLIC_COMMIT_SHA=$WORKERS_CI_COMMIT_SHA npm run build` with

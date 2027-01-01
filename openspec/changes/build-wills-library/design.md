@@ -41,7 +41,7 @@ Use existing Node unit and Playwright tests; DB integration uses local PostgreSQ
 ## Risks / Trade-offs
 
 - [Platform work outside this repo] -> Track its change URL/commit and contract evidence as an external dependency; never claim this change delivers PDF authorization.
-- [High/Critical CI fails closed] -> Before first such PR, delivery-policy owners must establish trusted independent QA, server-enforced protected `main`/required checks, and verify merge guard/Auto-Merge. No bypass or policy change in this feature.
+- [High/Critical CI fails closed] -> Use protected `main` and the required `CI / tests-passed` result. Production access and deployment actions remain owner-gated. No bypass or policy change in this feature.
 - [Cloudflare activation unverified] -> Owner verifies scoped credentials, Worker/domain mapping, Workers Builds, routing, version history, and plan/billing before production; record unsupported capabilities as blockers.
 - [Public media path may expose Wills] -> Owning service removes public access or relocates objects and proves anonymous denial.
 - [Search cost/cursor churn] -> Cap work, pin revision, benchmark queries and retain prior revision briefly.
@@ -51,4 +51,4 @@ Use existing Node unit and Playwright tests; DB integration uses local PostgreSQ
 1. Resolve CI blockers through approved delivery work; verify Cloudflare/routing and platform companion change. These are prerequisites for High/Critical PR merge and production cutover.
 2. On Neon dev, test expand-only schema, least-privilege grants, importer and rollback. Production order: schema -> import unpublished -> verify keys/privacy and distributed edge limits -> publish revision -> verify platform identity signing against `docs/wills-identity-contract.md` -> enable `WILLS_CATALOGUE_ENABLED=true` and expose routes. The pilot originally shipped flag OFF (historical; Michael enabled the flag 2026-12-30). Keep recovery separate from app rollback.
 3. Integrate collections UI/search/viewer with fixtures, then platform preview contract. Run relevance, accessibility, security, range and same-origin e2e checks.
-4. Classify actual diff, run all gates, merge exact checked commit with `scripts/ci/merge-pr.mjs` only when guards allow it. Verify production via `scripts/ci/verify-production.mjs` plus search and authorized/anonymous PDF probes. Use `scripts/ci/rollback.mjs` only if its safety guards pass.
+4. Classify the actual diff, run required tests, and use GitHub Native Auto-Merge only for an eligible exact-head PR. Verify production via `scripts/ci/verify-production.mjs` plus search and authorized/anonymous PDF probes. Use `scripts/ci/rollback.mjs` only if its safety guards pass.
