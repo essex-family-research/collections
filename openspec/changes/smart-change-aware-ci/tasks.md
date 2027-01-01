@@ -2,6 +2,7 @@
 
 - [x] Replace independent QA job and old result check name in the PR workflow.
 - [x] Add deterministic impact-based gates for documentation, styling, frontend, backend, database, dependencies, and unknown scope.
+- [ ] Keep large classification matrices out of process environment variables while preserving exact diff validation.
 - [x] Rename the result aggregator and add tests for NOT REQUIRED and unexpected skips.
 - [x] Update CI overview, pipeline, settings, and agent instructions.
 - [ ] Remove dormant independent-QA and custom-merger approval logic after Native Auto-Merge settings are verified.
