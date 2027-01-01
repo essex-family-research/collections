@@ -327,12 +327,287 @@ test("workflow forbids pull_request_target and continue-on-error", () => {
   );
 });
 
+// ---------------------------------------------------------------------------
+// Secret-reference guard (Michael's approval, 2027-01-01):
+// exactly ONE secret reference is allowed anywhere in ci.yml —
+// `secrets.WILLS_DEV_DATABASE_URL` as the env value of WILLS_DEV_DATABASE_URL
+// in the integration-tests job's job-level env block. Every other
+// `secrets.<NAME>` reference is forbidden, and the allowed reference must
+// never appear inside a run: block. Production credentials stay forbidden.
+// ---------------------------------------------------------------------------
+
+const ALLOWED_SECRET_REF = "secrets.WILLS_DEV_DATABASE_URL";
+const ALLOWED_SECRET_JOB = "integration-tests";
+const ALLOWED_SECRET_ENV_LINE =
+  /^ {6}WILLS_DEV_DATABASE_URL: \$\{\{ secrets\.WILLS_DEV_DATABASE_URL \}\}$/;
+
+/** Line ranges (0-based, inclusive) covered by every run: block. */
+function runBlockRanges(lines) {
+  const ranges = [];
+  for (let i = 0; i < lines.length; i++) {
+    const m = /^(\s*)(?:-\s+)?run:(.*)$/.exec(lines[i]);
+    if (!m) continue;
+    const indent = m[1].length;
+    const inline = m[2].trim();
+    // Single-line `run: ...` vs block scalar (`run: >`, `run: |`, `run:`).
+    if (inline !== "" && !/^[>|][+-]?$/.test(inline)) {
+      ranges.push([i, i]);
+      continue;
+    }
+    let j = i + 1;
+    while (j < lines.length) {
+      const line = lines[j];
+      if (line.trim() === "" || line.search(/\S/) > indent) j++;
+      else break;
+    }
+    ranges.push([i, j - 1]);
+  }
+  return ranges;
+}
+
+/** Job slices of the `jobs:` section: [{ name, start, end }] (0-based lines). */
+function jobSlices(lines) {
+  const jobsStart = lines.findIndex((l) => l === "jobs:");
+  if (jobsStart === -1) return [];
+  const headers = [];
+  for (let i = jobsStart + 1; i < lines.length; i++) {
+    const m = /^ {2}([a-z][a-z0-9-]*):$/.exec(lines[i]);
+    if (m) headers.push({ name: m[1], line: i });
+  }
+  return headers.map((h, i) => ({
+    name: h.name,
+    start: h.line,
+    end: i + 1 < headers.length ? headers[i + 1].line - 1 : lines.length - 1,
+  }));
+}
+
+/**
+ * Analyze workflow text and return a list of violation strings (empty = ok).
+ * Pure and deterministic so negative tests can run it on mutated copies.
+ */
+function findSecretViolations(text) {
+  const violations = [];
+  const lines = text.split("\n");
+
+  // Production credentials remain absolutely forbidden, anywhere.
+  if (/CLOUDFLARE_API_TOKEN/.test(text)) {
+    violations.push("production credential CLOUDFLARE_API_TOKEN is forbidden");
+  }
+
+  const lineStarts = [];
+  let offset = 0;
+  for (const line of lines) {
+    lineStarts.push(offset);
+    offset += line.length + 1;
+  }
+  const lineOf = (index) => {
+    let lo = 0;
+    let hi = lineStarts.length - 1;
+    while (lo < hi) {
+      const mid = Math.ceil((lo + hi) / 2);
+      if (lineStarts[mid] <= index) lo = mid;
+      else hi = mid - 1;
+    }
+    return lo;
+  };
+
+  const runRanges = runBlockRanges(lines);
+  const jobs = jobSlices(lines);
+
+  // Line indexes where the allowed env value sits in the allowed job's
+  // job-level env block (between `    env:` and the next 4-space key,
+  // which is `    steps:`).
+  const allowedLines = new Set();
+  for (const job of jobs) {
+    if (job.name !== ALLOWED_SECRET_JOB) continue;
+    let inJobEnv = false;
+    for (let i = job.start + 1; i <= job.end; i++) {
+      const line = lines[i];
+      if (/^ {4}env:$/.test(line)) {
+        inJobEnv = true;
+        continue;
+      }
+      if (inJobEnv && /^ {4}\S/.test(line)) inJobEnv = false;
+      if (inJobEnv && ALLOWED_SECRET_ENV_LINE.test(line)) allowedLines.add(i);
+    }
+  }
+
+  let allowedCount = 0;
+  for (const m of text.matchAll(/secrets\.[A-Za-z0-9_]*/g)) {
+    const lineIdx = lineOf(m.index);
+    if (m[0] === ALLOWED_SECRET_REF && allowedLines.has(lineIdx)) {
+      allowedCount += 1;
+      continue;
+    }
+    if (m[0] === ALLOWED_SECRET_REF) {
+      if (runRanges.some(([s, e]) => lineIdx >= s && lineIdx <= e)) {
+        violations.push(
+          `line ${lineIdx + 1}: ${ALLOWED_SECRET_REF} must never appear in a run: block`,
+        );
+        continue;
+      }
+      const owning = jobs.find((j) => lineIdx >= j.start && lineIdx <= j.end);
+      violations.push(
+        `line ${lineIdx + 1}: ${ALLOWED_SECRET_REF} is allowed only as the ` +
+          `WILLS_DEV_DATABASE_URL env value in the ${ALLOWED_SECRET_JOB} job` +
+          (owning ? ` (found in job: ${owning.name})` : " (found outside any job)"),
+      );
+      continue;
+    }
+    violations.push(`line ${lineIdx + 1}: forbidden reference ${m[0]}`);
+  }
+
+  if (allowedCount !== 1) {
+    violations.push(
+      `expected exactly one ${ALLOWED_SECRET_REF} env reference, found ${allowedCount}`,
+    );
+  }
+  return violations;
+}
+
 test("workflow never deploys or holds production credentials", () => {
   assert.ok(!/wrangler\s+deploy/.test(workflow), "no wrangler deploy step");
   assert.ok(!/cf deploy --prebuilt --tag/.test(workflow), "no cf deploy step");
+  assert.ok(!/CLOUDFLARE_API_TOKEN/.test(workflow), "no production API token");
+  const violations = findSecretViolations(workflow);
+  assert.deepEqual(violations, [], violations.join("\n"));
+});
+
+test("guard rejects a different secret name in the allowed env slot", () => {
+  const mutated = workflow.replace(
+    "secrets.WILLS_DEV_DATABASE_URL",
+    "secrets.OTHER_DATABASE_URL",
+  );
+  assert.notEqual(mutated, workflow, "mutation must change the workflow");
+  const violations = findSecretViolations(mutated);
+  assert.ok(violations.length > 0, "different secret name must fail");
   assert.ok(
-    !/CLOUDFLARE_API_TOKEN|secrets\./.test(workflow),
-    "no secrets referenced",
+    violations.some((v) => v.includes("secrets.OTHER_DATABASE_URL")),
+    violations.join("\n"),
+  );
+});
+
+test("guard rejects the allowed secret name in a different job", () => {
+  const otherJob = [
+    "name: CI",
+    "",
+    "on: pull_request",
+    "",
+    "jobs:",
+    "  integration-tests:",
+    "    runs-on: ubuntu-latest",
+    "    env:",
+    "      WILLS_DEV_DATABASE_URL: ${{ secrets.WILLS_DEV_DATABASE_URL }}",
+    "    steps:",
+    "      - name: Integration tests",
+    "        run: npm run test:integration",
+    "  build:",
+    "    runs-on: ubuntu-latest",
+    "    env:",
+    "      WILLS_DEV_DATABASE_URL: ${{ secrets.WILLS_DEV_DATABASE_URL }}",
+    "    steps:",
+    "      - name: Build",
+    "        run: npm run build",
+    "",
+  ].join("\n");
+  const violations = findSecretViolations(otherJob);
+  assert.ok(violations.length > 0, "allowed secret in another job must fail");
+  assert.ok(
+    violations.some((v) => v.includes("found in job: build")),
+    violations.join("\n"),
+  );
+});
+
+test("guard rejects the allowed secret name inside a run: block", () => {
+  const inRunBlock = [
+    "name: CI",
+    "",
+    "on: pull_request",
+    "",
+    "jobs:",
+    "  integration-tests:",
+    "    runs-on: ubuntu-latest",
+    "    env:",
+    "      WILLS_DEV_DATABASE_URL: ${{ secrets.WILLS_DEV_DATABASE_URL }}",
+    "    steps:",
+    "      - name: Leaky inline run",
+    "        run: echo ${{ secrets.WILLS_DEV_DATABASE_URL }}",
+    "",
+  ].join("\n");
+  const violations = findSecretViolations(inRunBlock);
+  assert.ok(violations.length > 0, "allowed secret in a run: block must fail");
+  assert.ok(
+    violations.some((v) => v.includes("must never appear in a run: block")),
+    violations.join("\n"),
+  );
+
+  const inBlockScalar = [
+    "name: CI",
+    "",
+    "on: pull_request",
+    "",
+    "jobs:",
+    "  integration-tests:",
+    "    runs-on: ubuntu-latest",
+    "    env:",
+    "      WILLS_DEV_DATABASE_URL: ${{ secrets.WILLS_DEV_DATABASE_URL }}",
+    "    steps:",
+    "      - name: Leaky block scalar run",
+    "        run: >",
+    "          echo ${ secrets.WILLS_DEV_DATABASE_URL }",
+    "",
+  ].join("\n");
+  const blockViolations = findSecretViolations(inBlockScalar);
+  assert.ok(
+    blockViolations.some((v) => v.includes("must never appear in a run: block")),
+    blockViolations.join("\n"),
+  );
+});
+
+test("guard rejects any other secrets. reference", () => {
+  const topLevelEnv = [
+    "name: CI",
+    "",
+    "on: pull_request",
+    "",
+    "env:",
+    "  SOMETHING: ${{ secrets.SOMETHING_ELSE }}",
+    "",
+    "jobs:",
+    "  integration-tests:",
+    "    runs-on: ubuntu-latest",
+    "    env:",
+    "      WILLS_DEV_DATABASE_URL: ${{ secrets.WILLS_DEV_DATABASE_URL }}",
+    "    steps:",
+    "      - name: Integration tests",
+    "        run: npm run test:integration",
+    "",
+  ].join("\n");
+  const violations = findSecretViolations(topLevelEnv);
+  assert.ok(violations.length > 0, "any other secrets. reference must fail");
+  assert.ok(
+    violations.some((v) => v.includes("forbidden reference secrets.SOMETHING_ELSE")),
+    violations.join("\n"),
+  );
+
+  // Zero references also fails: the one approved reference must be present.
+  const noneAtAll = [
+    "name: CI",
+    "",
+    "on: pull_request",
+    "",
+    "jobs:",
+    "  integration-tests:",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - name: Integration tests",
+    "        run: npm run test:integration",
+    "",
+  ].join("\n");
+  const noneViolations = findSecretViolations(noneAtAll);
+  assert.ok(
+    noneViolations.some((v) => v.includes("found 0")),
+    noneViolations.join("\n"),
   );
 });
 
