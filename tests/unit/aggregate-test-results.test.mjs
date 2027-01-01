@@ -5,10 +5,10 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
 import {
-  evaluateQualityGate,
+  evaluateTestResults,
   GATE_TO_JOB,
   STATUS,
-} from "../../scripts/ci/aggregate-quality-gate.mjs";
+} from "../../scripts/ci/aggregate-test-results.mjs";
 import {
   GATE_KEYS,
   classifyChange,
@@ -17,7 +17,7 @@ import {
 } from "../../scripts/ci/risk-engine.mjs";
 
 const repoRoot = path.resolve(fileURLToPath(new URL("../..", import.meta.url)));
-const cli = path.join(repoRoot, "scripts", "ci", "aggregate-quality-gate.mjs");
+const cli = path.join(repoRoot, "scripts", "ci", "aggregate-test-results.mjs");
 
 const loadFixture = (name) =>
   JSON.parse(
@@ -36,6 +36,9 @@ function matrixFor(fixtureName) {
     deterministicLevel: result.deterministicLevel,
     gates: result.gates,
     scopes: result.scopes,
+    diffFiles: result.diffFiles,
+    fullCiSuite: result.fullCiSuite,
+    allGatesForced: result.allGatesForced,
   });
 }
 
@@ -54,20 +57,20 @@ function needsFor(matrix, overrides = {}) {
 // All-success scenarios per risk level (Scenario F)
 // ---------------------------------------------------------------------------
 
-test("Low risk change with legit skips passes quality-gate", () => {
+test("Low risk change with legit skips passes tests-passed", () => {
   const matrix = matrixFor("css-only");
-  const report = evaluateQualityGate({ matrix, needs: needsFor(matrix) });
+  const report = evaluateTestResults({ matrix, needs: needsFor(matrix) });
   assert.equal(report.ok, true);
   assert.equal(report.status, STATUS.PASSED);
   assert.equal(report.riskLevel, "low");
   // non-required jobs are Not Required, not silently "passed"
   assert.equal(report.gates.securityAudit.status, STATUS.NOT_REQUIRED);
-  assert.equal(report.gates.install.status, STATUS.PASSED);
+  assert.equal(report.gates.install.status, STATUS.NOT_REQUIRED);
 });
 
 test("Medium risk change passes when targeted gates succeed", () => {
   const matrix = matrixFor("component-logic");
-  const report = evaluateQualityGate({ matrix, needs: needsFor(matrix) });
+  const report = evaluateTestResults({ matrix, needs: needsFor(matrix) });
   assert.equal(report.ok, true);
   assert.equal(report.gates.unitTests.status, STATUS.PASSED);
   assert.equal(report.gates.securityAudit.status, STATUS.NOT_REQUIRED);
@@ -75,20 +78,21 @@ test("Medium risk change passes when targeted gates succeed", () => {
 
 test("High risk change requires security gates without a review job", () => {
   const matrix = matrixFor("api-route");
-  const report = evaluateQualityGate({ matrix, needs: needsFor(matrix) });
+  const report = evaluateTestResults({ matrix, needs: needsFor(matrix) });
   assert.equal(report.ok, true);
-  assert.equal(report.gates.independentQa.required, false);
-  assert.equal(report.gates.securityAudit.required, true);
+  assert.equal(report.gates.independentQa, undefined);
+  assert.equal(report.gates.securityAudit.required, false);
+  assert.equal(report.gates.integrationTests.required, true);
   assert.equal(report.gates.rollbackReadiness.required, false);
   assert.equal(report.gates.rollbackReadiness.status, STATUS.NOT_REQUIRED);
 });
 
 test("Critical change passes when all required jobs succeed", () => {
   const matrix = matrixFor("workflow-edit");
-  const report = evaluateQualityGate({ matrix, needs: needsFor(matrix) });
+  const report = evaluateTestResults({ matrix, needs: needsFor(matrix) });
   assert.equal(report.ok, true);
   for (const key of GATE_KEYS)
-    assert.equal(report.gates[key].status, STATUS.PASSED, key);
+    assert.ok([STATUS.PASSED, STATUS.NOT_REQUIRED].includes(report.gates[key].status), key);
 });
 
 // ---------------------------------------------------------------------------
@@ -97,31 +101,31 @@ test("Critical change passes when all required jobs succeed", () => {
 
 test("required job failure => Failed (Scenario E: CI failure blocks merge)", () => {
   const matrix = matrixFor("css-only");
-  const report = evaluateQualityGate({
+  const report = evaluateTestResults({
     matrix,
-    needs: needsFor(matrix, { e2e: { result: "failure" } }),
+    needs: needsFor(matrix, { build: { result: "failure" } }),
   });
   assert.equal(report.ok, false);
   assert.equal(report.status, STATUS.FAILED);
-  assert.equal(report.gates.e2e.status, STATUS.FAILED);
+  assert.equal(report.gates.build.status, STATUS.FAILED);
 });
 
 test("required job skipped unexpectedly => Skipped Unexpectedly fails (Scenario I)", () => {
   const matrix = matrixFor("css-only");
-  const report = evaluateQualityGate({
+  const report = evaluateTestResults({
     matrix,
-    needs: needsFor(matrix, { build: { result: "skipped" } }),
+    needs: needsFor(matrix, { "visual-qa": { result: "skipped" } }),
   });
   assert.equal(report.ok, false);
   assert.equal(report.status, STATUS.SKIPPED_UNEXPECTEDLY);
-  assert.equal(report.gates.build.status, STATUS.SKIPPED_UNEXPECTEDLY);
+  assert.equal(report.gates.visualQa.status, STATUS.SKIPPED_UNEXPECTEDLY);
 });
 
 test("required job cancelled => Cancelled fails", () => {
   const matrix = matrixFor("css-only");
-  const report = evaluateQualityGate({
+  const report = evaluateTestResults({
     matrix,
-    needs: needsFor(matrix, { typecheck: { result: "cancelled" } }),
+    needs: needsFor(matrix, { build: { result: "cancelled" } }),
   });
   assert.equal(report.ok, false);
   assert.equal(report.status, STATUS.CANCELLED);
@@ -129,29 +133,29 @@ test("required job cancelled => Cancelled fails", () => {
 
 test("required job timed out => Timed Out fails", () => {
   const matrix = matrixFor("css-only");
-  const report = evaluateQualityGate({
+  const report = evaluateTestResults({
     matrix,
-    needs: needsFor(matrix, { install: { result: "timed_out" } }),
+    needs: needsFor(matrix, { build: { result: "timed_out" } }),
   });
   assert.equal(report.ok, false);
   assert.equal(report.status, STATUS.TIMED_OUT);
 });
 
-test("not-required job failing still fails the gate (fail closed)", () => {
+test("not-required job failure does not block the gate", () => {
   const matrix = matrixFor("css-only");
-  const report = evaluateQualityGate({
+  const report = evaluateTestResults({
     matrix,
     needs: needsFor(matrix, { "security-audit": { result: "failure" } }),
   });
-  assert.equal(report.ok, false);
-  assert.equal(report.gates.securityAudit.status, STATUS.FAILED);
+  assert.equal(report.ok, true);
+  assert.equal(report.gates.securityAudit.status, STATUS.NOT_REQUIRED);
 });
 
 test("missing job result => Blocked", () => {
   const matrix = matrixFor("css-only");
   const needs = needsFor(matrix);
   delete needs["unit-tests"];
-  const report = evaluateQualityGate({ matrix, needs });
+  const report = evaluateTestResults({ matrix, needs });
   assert.equal(report.ok, false);
   assert.equal(report.gates.unitTests.status, STATUS.BLOCKED);
 });
@@ -161,7 +165,7 @@ test("missing job result => Blocked", () => {
 // ---------------------------------------------------------------------------
 
 test("missing matrix (classifier failure) => Blocked (Scenario K)", () => {
-  const report = evaluateQualityGate({
+  const report = evaluateTestResults({
     matrix: null,
     needs: { classify: { result: "failure" } },
   });
@@ -175,26 +179,26 @@ test("missing matrix (classifier failure) => Blocked (Scenario K)", () => {
 });
 
 test("unparseable matrix => Blocked", () => {
-  const report = evaluateQualityGate({ matrix: "{not json", needs: {} });
+  const report = evaluateTestResults({ matrix: "{not json", needs: {} });
   assert.equal(report.ok, false);
   assert.equal(report.status, STATUS.BLOCKED);
 });
 
-test("matrix below the mandatory floor => Blocked (Scenario J: tampering)", () => {
+test("tampered test selection is blocked", () => {
   const matrix = matrixFor("css-only");
   const tampered = JSON.parse(matrix);
-  tampered.gates.e2e = false; // below Low floor
-  const report = evaluateQualityGate({
+  tampered.gates.visualQa = false; // removes the affected presentation check
+  const report = evaluateTestResults({
     matrix: JSON.stringify(tampered),
     needs: needsFor(matrix),
   });
   assert.equal(report.ok, false);
   assert.equal(report.status, STATUS.BLOCKED);
-  assert.ok(report.reasons.some((r) => r.why.includes("matrix-below-floor")));
+  assert.ok(report.reasons.some((r) => r.why.includes("matrix-does-not-match-diff")));
 });
 
 test("foreign schema => Blocked", () => {
-  const report = evaluateQualityGate({
+  const report = evaluateTestResults({
     matrix: JSON.stringify({ schema: "evil.v9", riskLevel: "low", gates: {} }),
     needs: {},
   });
@@ -205,13 +209,13 @@ test("foreign schema => Blocked", () => {
 test("classify job not successful => Blocked even when all jobs pass", () => {
   const matrix = matrixFor("css-only");
   const needs = needsFor(matrix, { classify: { result: "failure" } });
-  const report = evaluateQualityGate({ matrix, needs });
+  const report = evaluateTestResults({ matrix, needs });
   assert.equal(report.ok, false);
   assert.equal(report.status, STATUS.BLOCKED);
 });
 
 test("missing needs context => Blocked", () => {
-  const report = evaluateQualityGate({
+  const report = evaluateTestResults({
     matrix: matrixFor("css-only"),
     needs: undefined,
   });
@@ -236,7 +240,7 @@ test("CLI exits 0 for an all-green simulation and 1 for a failure", () => {
   );
   assert.equal(okRun.status, 0, okRun.stdout + okRun.stderr);
 
-  const failing = needsFor(matrix, { e2e: { result: "failure" } });
+  const failing = needsFor(matrix, { build: { result: "failure" } });
   const failRun = spawnSync(
     process.execPath,
     [cli, "--matrix", matrix, "--needs", JSON.stringify(failing)],
@@ -279,13 +283,13 @@ test("workflow has no path filters (required checks must always be created)", ()
   assert.match(triggerSection, /pull_request:/);
 });
 
-test("workflow quality-gate job always runs and depends on every gate job", () => {
-  const qualityGate = workflow.slice(workflow.indexOf("  quality-gate:"));
+test("workflow tests-passed job always runs and depends on every gate job", () => {
+  const qualityGate = workflow.slice(workflow.indexOf("  tests-passed:"));
   assert.match(qualityGate, /if: always\(\)/);
   for (const job of Object.values(GATE_TO_JOB)) {
     assert.ok(
       qualityGate.includes(`- ${job}`),
-      `quality-gate must need job ${job}`,
+      `tests-passed must need job ${job}`,
     );
   }
   assert.ok(qualityGate.includes("- classify"));
@@ -345,16 +349,16 @@ test("gate jobs run only under classifier control", () => {
       `${job} must be gated by its classifier output gate_${gate}`,
     );
   }
-  const qualityGate = sliceFor("quality-gate");
+  const qualityGate = sliceFor("tests-passed");
   assert.match(
     qualityGate,
     /if: always\(\)/,
-    "quality-gate must run even when jobs are skipped",
+    "tests-passed must run even when jobs are skipped",
   );
   for (const job of Object.values(GATE_TO_JOB)) {
     assert.ok(
       qualityGate.includes(`- ${job}`),
-      `quality-gate must need job ${job}`,
+      `tests-passed must need job ${job}`,
     );
   }
   assert.ok(qualityGate.includes("- classify"));
@@ -368,8 +372,6 @@ test("mandatory floors align with the workflow job list", () => {
   }
   assert.equal(Object.keys(GATE_TO_JOB).length, GATE_KEYS.length);
   const gates = gatesFor("critical", {});
-  assert.equal(
-    Object.entries(gates).every(([key, value]) => value === (key !== "independentQa")),
-    true,
-  );
+  assert.equal(gates.openspecValidation, false);
+  assert.equal(Object.entries(gates).filter(([key]) => key !== "openspecValidation").every(([, value]) => value === true), true);
 });

@@ -8,7 +8,7 @@
  *     [--all-gates] [--fixture tests/fixtures/diff/x.json]
  *
  * Exit codes: 0 = classification produced; 1 = classifier error (fail closed,
- * the quality-gate aggregator blocks merge on missing/invalid output).
+ * the tests-passed aggregator blocks merge on missing/invalid output).
  *
  * Flags:
  *   --base/--head    refs to diff (three-dot = merge-base semantics, so only
@@ -269,7 +269,8 @@ function main() {
     const result = classifyChange({ files, aiLevel: args.aiLevel, base, head });
 
     if (args.allGates) {
-      for (const key of GATE_KEYS) result.gates[key] = key !== "independentQa" || result.flags.deliveryPolicyTouched;
+      for (const key of GATE_KEYS) result.gates[key] = true;
+      result.allGatesForced = true;
       result.scopes = { e2e: "full", unit: "full", e2eGrep: null };
       result.fullCiSuite = true;
       result.reasons.push({

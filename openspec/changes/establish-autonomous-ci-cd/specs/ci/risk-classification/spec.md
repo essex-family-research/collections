@@ -134,4 +134,4 @@ execution error or malformed output MUST block merge through the quality gate.
 
 #### Scenario: Classifier crash blocks merge
 - **WHEN** the classifier exits with an error or produces invalid output
-- **THEN** the `quality-gate` status is not successful and the Pull Request cannot merge
+- **THEN** the `tests-passed` status is not successful and the Pull Request cannot merge

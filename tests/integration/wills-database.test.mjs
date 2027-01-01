@@ -7,7 +7,8 @@ const url = process.env.WILLS_DEV_DATABASE_URL;
 const branch = process.env.WILLS_DEV_BRANCH_ID;
 const available = Boolean(url && branch && !/^(main|primary|prod|production)$/i.test(branch));
 const db = available ? { query: (q,p) => neon(url).query(q,p) } : null;
-test('dev DB: published-only search/facets via member views, role grant matrix', { skip: !available && 'BLOCKED: no disposable dev PostgreSQL/Neon branch; never use Production credentials' }, async () => {
+test('dev DB: published-only search/facets via member views, role grant matrix', async () => {
+  if (!available) throw new Error('BLOCKED: database integration requires a disposable non-production Neon branch; never use Production credentials');
   const input = parseSearchInput(new URL('https://local/api/wills/search?q=Fairweather'));
   const result = await search(db,input,'fixture',null);
   assert.ok(result.items.every(item => !('r2Key' in item) && !('state' in item)));
