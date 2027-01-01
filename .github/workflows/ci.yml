@@ -365,6 +365,9 @@ jobs:
     timeout-minutes: 25
     needs: [classify, build]
     if: needs.classify.outputs.gate_integrationTests == 'true'
+    env:
+      WILLS_DEV_BRANCH_ID: ${{ vars.WILLS_DEV_BRANCH_ID }}
+      WILLS_DEV_DATABASE_URL: ${{ secrets.WILLS_DEV_DATABASE_URL }}
     steps:
       - name: Checkout
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
