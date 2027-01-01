@@ -1,9 +1,18 @@
 ---
-// Public Wills catalogue shell (lane A, tasks 2.1–2.4; SSR shell since
-// the same-domain change, see below). All result rendering and interaction
-// happens client-side in src/scripts/wills/main.ts; the API is mocked in
-// e2e via contract fixtures.
+// Public Wills catalogue — SSR shell (lane A, tasks 2.1–2.4).
+// All result rendering and interaction happens client-side in
+// src/scripts/wills/main.ts; the API is mocked in e2e via contract fixtures.
+//
+// SSR only to embed a member HINT for the shared menubar v11 (same pattern
+// as /maps): signature-verified only, NO nonce claim, no database access.
+// API routes still re-verify and fail closed; catalogue behaviour is
+// unchanged. A missing/invalid identity (or any error) falls back to an
+// honest guest bar. Never cached per-request.
 import "../styles/wills.css";
+import Menubar from "../components/Menubar.astro";
+import { env as workerEnv } from "cloudflare:workers";
+import { verifyIdentitySignature } from "../lib/wills/server/identity";
+import { runtimeEnv } from "../lib/wills/server/http";
 
 // SSR (not prerendered) since the same-domain change: the slashless
 // canonical 308 (/wills -> /wills/ with query preserved) and the strict
@@ -12,6 +21,12 @@ import "../styles/wills.css";
 // a 307 in preview (recorded in the change report), so prerendering the
 // shell would make the redirect mechanism platform-dependent.
 export const prerender = false;
+
+const env = { ...runtimeEnv(Astro.locals), ...(workerEnv as Record<string, unknown>) };
+const identity = await verifyIdentitySignature(Astro.request, env).catch(() => null);
+const member = identity !== null;
+// Member hint is per-request: never cache this SSR page.
+Astro.response.headers.set("Cache-Control", "private, no-store");
 
 const chips = ["Aylett", "Fyfield", "Yeoman", "South Weald"];
 ---
@@ -46,20 +61,23 @@ const chips = ["Aylett", "Fyfield", "Yeoman", "South Weald"];
 			content="Search historic wills from Essex parishes and beyond by surname, parish, occupation or archive reference."
 		/>
 	</head>
-	<body>
-		<div class="w-page">
-			<!-- header — translucent sticky bar (safe-area aware) -->
-			<header class="w-header">
-				<div class="w-header-inner">
-					<a class="w-brand" href="/wills/">Essex Family Research</a>
-					<nav class="w-nav" aria-label="Sections">
-						<a class="w-nav-current" href="/wills/" aria-current="page">Wills</a>
-						<a class="w-nav-item" href="/maps/">Maps</a>
-						<span class="w-nav-item">Learning</span>
-					</nav>
-				</div>
-			</header>
+	<body data-member={member ? "true" : "false"}>
+		<!-- shared menubar v11 (fixed 52px bar + mega dropdowns) -->
+		<Menubar current="wills" member={member} returnPath="/wills" />
 
+		<div class="page-behind">
+			<!-- breadcrumb: Home > Collections > Wills (shared v11 standard) -->
+			<div class="page-shell">
+				<nav class="breadcrumb" aria-label="Breadcrumb">
+					<a href="/">Home</a>
+					<span class="bc-sep" aria-hidden="true">›</span>
+					<span>Collections</span>
+					<span class="bc-sep" aria-hidden="true">›</span>
+					<span aria-current="page">Wills</span>
+				</nav>
+			</div>
+
+			<div class="w-page">
 			<!-- hero -->
 			<section class="w-hero">
 				<div class="w-hero-inner">
@@ -401,7 +419,8 @@ const chips = ["Aylett", "Fyfield", "Yeoman", "South Weald"];
 					<span>Wills archive</span>
 				</div>
 			</footer>
-		</div>
+			</div><!-- /.w-page -->
+		</div><!-- /.page-behind (dialogs stay outside: never blurred) -->
 
 		<!-- detail dialog (content rendered client-side) -->
 		<dialog class="w-detail" id="wills-detail" aria-label="Will detail"></dialog>

@@ -265,7 +265,6 @@ function bind() {
   search.addEventListener("input", () => { $("#map-clear").hidden = !search.value; applyFilters(); });
   $("#map-clear").addEventListener("click", () => { search.value = ""; $("#map-clear").hidden = true; applyFilters(); search.focus(); });
   $("#map-search-btn").addEventListener("click", () => { applyFilters(); $("#results").scrollIntoView({ behavior: "smooth" }); });
-  $("#map-search-focus").addEventListener("click", () => search.focus());
   for (const sel of ["#filter-place", "#filter-archive", "#filter-century", "#filter-sort"])
     $(sel).addEventListener("change", applyFilters);
   $("#layout-grid").addEventListener("click", () => setView("grid"));
