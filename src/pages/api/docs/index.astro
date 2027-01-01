@@ -18,6 +18,7 @@ export const prerender = false;
 
 const env = { ...runtimeEnv(Astro.locals), ...(workerEnv as Record<string, unknown>) };
 const auth = await docsPageAuth(Astro.request, env);
+if (!auth.authorized && auth.redirect) return Astro.redirect(auth.redirect);
 for (const [name, value] of Object.entries(DOCS_HEADERS))
   Astro.response.headers.set(name, value);
 // Same-origin only: try-it can never reach a Scalar proxy/telemetry host.

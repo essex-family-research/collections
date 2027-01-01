@@ -43,7 +43,7 @@ test("api docs spec: guest blocked 401 with no spec bytes", async () => {
   assert.ok(!body.includes(SPEC_MARKER) && !body.includes("openapi"));
 });
 
-test("api docs spec: member ticket and EDITOR grant blocked 403, no spec bytes", async () => {
+test("api docs spec: member ticket blocked, EDITOR grant allowed, Muse/service blocked 403", async () => {
   // Legacy member identity headers never authorize Admin docs.
   const member = new Request("https://x.test/api/docs/openapi.json", {
     headers: { "x-essex-identity": "x", "x-essex-signature": "y" },
@@ -51,11 +51,11 @@ test("api docs spec: member ticket and EDITOR grant blocked 403, no spec bytes",
   const memberRes = await docs.docsSpecResponse(member, env, spec, depsFor("ADMIN"));
   assert.equal(memberRes.status, 401);
   assert.ok(!(await memberRes.text()).includes(SPEC_MARKER));
-  // EDITOR is a real catalogue grant but not Admin: docs are Admin-only.
+  // EDITOR is a real catalogue grant: docs allow ADMIN or EDITOR.
   const editorRes = await docs.docsSpecResponse(
     assertionRequest({ grant: "EDITOR" }), env, spec, depsFor("EDITOR"));
-  assert.equal(editorRes.status, 403);
-  assert.ok(!(await editorRes.text()).includes(SPEC_MARKER));
+  assert.equal(editorRes.status, 200);
+  assert.ok((await editorRes.text()).includes(SPEC_MARKER));
   // Muse and studio-service assertions never open the docs either.
   const museRes = await docs.docsSpecResponse(
     assertionRequest({ actorKind: "MUSE" }), env, spec, depsFor("ADMIN"));
@@ -101,7 +101,8 @@ test("api docs page gate: guest/member/editor blocked, Admin allowed, down 503",
   assert.deepEqual([guest.authorized, guest.status], [false, 401]);
   const editor = await docs.docsPageAuth(
     assertionRequest({ grant: "EDITOR" }, "https://x.test/api/docs"), env, depsFor("EDITOR"));
-  assert.deepEqual([editor.authorized, editor.status], [false, 403]);
+  assert.equal(editor.authorized, true);
+  assert.equal(editor.actor.grant, "EDITOR");
   const admin = await docs.docsPageAuth(
     assertionRequest({}, "https://x.test/api/docs"), env, depsFor("ADMIN"));
   assert.equal(admin.authorized, true);
@@ -173,4 +174,123 @@ test("api docs spec: no secrets, proxy or credential examples", () => {
   assert.equal(spec.openapi, "3.1.0");
   for (const scheme of Object.values(spec.components.securitySchemes))
     assert.equal(scheme.type, "apiKey");
+});
+
+/* Docs sign-in: platform ticket -> exchange -> cookie gate, and the
+ * 401 HTML redirect to the platform entry route. */
+const PLATFORM_ENTRY = "https://essexfr-platform-preview.wudessex.workers.dev/admin/api-docs/collections";
+function ticketToken(overrides = {}, secret = SECRET) {
+  const now = Math.floor(Date.now() / 1000);
+  const payload = {
+    v: 1, aud: "collections-docs", sub: "11111111-1111-4111-8111-111111111111",
+    role: "ADMIN", kind: "USER", exp: now + 120, nonce: "abcdef0123456789abcdef0123456789",
+    ...overrides,
+  };
+  const payloadB64 = b64url(JSON.stringify(payload));
+  const sig = b64url(createHmac("sha256", secret).update(payloadB64).digest());
+  return payloadB64 + "." + sig;
+}
+const exchangeRequest = (token) => new Request("https://x.test/api/docs/exchange", {
+  method: "POST", headers: { "Content-Type": "application/json" },
+  body: JSON.stringify({ token }),
+});
+const cookieOf = (res) => {
+  const setCookie = res.headers.get("set-cookie");
+  assert.ok(setCookie, "expected a Set-Cookie header");
+  return setCookie.split(";")[0];
+};
+
+test("api docs: HTML guest 302 to platform entry (no spec), non-HTML guest JSON 401", async () => {
+  const htmlRes = await docs.docsSpecResponse(
+    new Request("https://x.test/api/docs/openapi.json", { headers: { Accept: "text/html,application/xhtml+xml" } }),
+    env, spec, depsFor("ADMIN"));
+  assert.equal(htmlRes.status, 302);
+  assert.equal(htmlRes.headers.get("location"), PLATFORM_ENTRY);
+  assert.ok(!(await htmlRes.text()).includes(SPEC_MARKER));
+  const jsonRes = await docs.docsSpecResponse(
+    new Request("https://x.test/api/docs/openapi.json", { headers: { Accept: "application/json" } }),
+    env, spec, depsFor("ADMIN"));
+  assert.equal(jsonRes.status, 401);
+  assert.equal(jsonRes.headers.get("location"), null);
+  const page = await docs.docsPageAuth(
+    new Request("https://x.test/api/docs", { headers: { Accept: "text/html" } }), env, depsFor("ADMIN"));
+  assert.deepEqual([page.authorized, page.status, page.redirect], [false, 401, PLATFORM_ENTRY]);
+  const pageJson = await docs.docsPageAuth(new Request("https://x.test/api/docs"), env, depsFor("ADMIN"));
+  assert.equal(pageJson.redirect, undefined);
+});
+
+test("api docs exchange: valid ADMIN ticket sets cookie, cookie passes gate, per-request authorize enforced", async () => {
+  const res = await docs.docsExchangeResponse(exchangeRequest(ticketToken()), env, depsFor("ADMIN"));
+  assert.equal(res.status, 200);
+  assert.deepEqual(await res.json(), { redirect: "/api/docs" });
+  const setCookie = res.headers.get("set-cookie");
+  assert.ok(setCookie.includes("essexfr.docs=") && setCookie.includes("HttpOnly") &&
+    setCookie.includes("Secure") && setCookie.includes("SameSite=Lax") && setCookie.includes("Path=/"));
+  const cookie = cookieOf(res);
+  const specRes = await docs.docsSpecResponse(
+    new Request("https://x.test/api/docs/openapi.json", { headers: { Cookie: cookie } }),
+    env, spec, depsFor("ADMIN"));
+  assert.equal(specRes.status, 200);
+  assert.ok((await specRes.text()).includes(SPEC_MARKER));
+  // The gate re-authorizes per request: grant gone => 403 even with cookie.
+  const revoked = await docs.docsSpecResponse(
+    new Request("https://x.test/api/docs/openapi.json", { headers: { Cookie: cookie } }),
+    env, spec, depsFor(null));
+  assert.equal(revoked.status, 403);
+});
+
+test("api docs exchange: EDITOR allowed via ticket and via authorize result", async () => {
+  const editorTicket = await docs.docsExchangeResponse(
+    exchangeRequest(ticketToken({ role: "EDITOR" })), env, depsFor("EDITOR"));
+  assert.equal(editorTicket.status, 200);
+  const downgraded = await docs.docsExchangeResponse(
+    exchangeRequest(ticketToken({ role: "ADMIN" })), env, depsFor("EDITOR"));
+  assert.equal(downgraded.status, 200);
+  const cookie = cookieOf(downgraded);
+  const payload = JSON.parse(Buffer.from(cookie.split("=")[1].split(".")[0], "base64url").toString("utf8"));
+  assert.equal(payload.role, "EDITOR");
+  const specRes = await docs.docsSpecResponse(
+    new Request("https://x.test/api/docs/openapi.json", { headers: { Cookie: cookie } }),
+    env, spec, depsFor("EDITOR"));
+  assert.equal(specRes.status, 200);
+});
+
+test("api docs exchange: wrong aud, expired and bad signature tickets 401 with no cookie", async () => {
+  const now = Math.floor(Date.now() / 1000);
+  for (const token of [
+    ticketToken({ aud: "collections-admin-v1" }),
+    ticketToken({ exp: now - 10 }),
+    ticketToken({}, "a-different-test-secret-value"),
+    "not-a-token",
+  ]) {
+    const res = await docs.docsExchangeResponse(exchangeRequest(token), env, depsFor("ADMIN"));
+    assert.equal(res.status, 401);
+    assert.equal(res.headers.get("set-cookie"), null);
+    assert.ok(!(await res.text()).includes(SPEC_MARKER));
+  }
+});
+
+test("api docs exchange: MEMBER blocked 403, authorize unavailable 503, no cookie", async () => {
+  const memberTicket = await docs.docsExchangeResponse(
+    exchangeRequest(ticketToken({ role: "MEMBER" })), env, depsFor("ADMIN"));
+  assert.equal(memberTicket.status, 403);
+  assert.equal(memberTicket.headers.get("set-cookie"), null);
+  const noGrant = await docs.docsExchangeResponse(
+    exchangeRequest(ticketToken()), env, depsFor(null));
+  assert.equal(noGrant.status, 403);
+  assert.equal(noGrant.headers.get("set-cookie"), null);
+  const down = await docs.docsExchangeResponse(exchangeRequest(ticketToken()), env, {
+    authorize: async () => { throw new Error("studio down"); },
+  });
+  assert.equal(down.status, 503);
+  assert.equal(down.headers.get("set-cookie"), null);
+});
+
+test("api docs exchange page: public HTML, no spec or Scalar bundle reference", async () => {
+  const res = docs.docsExchangePageResponse();
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get("x-robots-tag"), "noindex");
+  const body = await res.text();
+  assert.ok(body.includes("/api/docs/exchange"));
+  assert.ok(!body.includes("api-docs-spec") && !body.includes("@scalar") && !body.includes("openapi") && !body.includes("\"paths\""));
 });
