@@ -2,7 +2,7 @@
   "schema": "essex-collections.policy.v1",
   "files": {
     ".github/workflows/auto-merge.yml": "d395e7da992e248f93fc3b9cc102c21861d2edc0e1e98f1618723e56fcf05d40",
-    ".github/workflows/ci.yml": "4e2451ff8de3a8d42a4636f431eb07ee671e4fe34c311c4fa2e8f0d87e96b948",
+    ".github/workflows/ci.yml": "93297dbd784a0b44040dcd7c5c1956b85ba9fa28d4602bc00614ec4f4ac81f92",
     ".github/workflows/nightly.yml": "f601444eea004fb2680788591d3210438baa6e1ad53e38704473e0507461bd94",
     ".github/workflows/production-verify.yml": "7438e4b2a54ca131d5ce9baeb416e7ee041821d089867598ec26b866a9ee1655",
     "openspec/config.yaml": "6403c7eb02e4c6e5149820beebd273e903c550d84d6749127a920d58c0eba9f9",

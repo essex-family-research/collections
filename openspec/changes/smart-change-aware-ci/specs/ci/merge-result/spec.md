@@ -21,3 +21,7 @@
 - **WHEN** a trusted, non-draft PR has a clean current head and all required checks pass
 - **THEN** GitHub Native Auto-Merge may squash merge it under protected `main`
 - **AND** fork PRs, drafts, conflicts, and stale heads do not merge
+
+#### Scenario: Large classification diff
+- **WHEN** the complete base-to-head diff exceeds the process environment size limit
+- **THEN** the aggregator reads the classification artifact and compact job results without truncating or omitting changed-file evidence
