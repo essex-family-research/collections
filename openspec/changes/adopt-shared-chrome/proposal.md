@@ -39,8 +39,10 @@ focus/Escape/inert, session hook) and keeps two sources of truth.
   markup/links/mobile panel and add canonical adoption assertions; add
   `tests/unit/chrome-adoption.test.mjs` proving generated renderers/config
   are used and no duplicate local chrome remains.
-- Docs/OpenSpec: update `AGENTS.md`, `docs/design-system-pin.md` and the
-  Phase 1-only wording in `openspec/config.yaml`.
+- Docs/OpenSpec: update `AGENTS.md` and `docs/design-system-pin.md`; add
+  this OpenSpec change. `openspec/config.yaml` is intentionally left
+  unchanged because it is policy-manifest protected (editing it triggers a
+  Critical policy-update review through `.github/ci/policy-manifest.json`).
 
 ## Capabilities
 

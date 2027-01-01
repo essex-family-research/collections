@@ -25,9 +25,10 @@
   renderer parity, collection current state/trailing slash, member
   honesty (no fabricated name/`sub`), canonical footer/assets, and
   single-mount page wiring; verify by `npm run test:unit`.
-- [x] 2.3 Update `AGENTS.md`, `docs/design-system-pin.md` and the stale
-  Phase 1-only sentence in `openspec/config.yaml`; verify by review and
-  `npm run openspec:validate`.
+- [x] 2.3 Update `AGENTS.md` and `docs/design-system-pin.md` and add this
+  OpenSpec change; leave policy-protected `openspec/config.yaml` unchanged
+  so `npm run ci:policy` stays in `match` state; verify by review,
+  `npm run openspec:validate` and `npm run ci:policy`.
 - [x] 3.1 Run local gates and report executed results:
   `design-system:check`, `typecheck`, `test:unit`, `build`, full Playwright
   E2E, `openspec:validate`.
