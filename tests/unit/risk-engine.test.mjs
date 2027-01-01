@@ -99,6 +99,23 @@ test('dependency changes select tests, audit and build without database integrat
   assert.equal(result.gates.integrationTests, false);
 });
 
+test('pinned design-system manifests are known frontend impact, not unknown database scope', () => {
+  const result = classifyChange({
+    files: [
+      { path: 'design-system.lock.json', status: 'M', added: ['"version": "1.0.0"'] },
+      { path: 'scripts/check-design-system.mjs', status: 'M', added: ['export const version = "1.0.0";'] },
+      { path: 'src/generated/design-system/manifest.json', status: 'M', added: ['{"version":"1.0.0"}'] },
+      { path: 'src/generated/design-system/menubar.mjs', status: 'M', added: ['// retain the host-provided session display state'] },
+      { path: 'src/generated/design-system/menubar.css', status: 'M', added: ['.menu { display: flex; }'] },
+    ],
+  });
+  assert.equal(result.fullCiSuite, false);
+  assert.equal(result.gates.integrationTests, false);
+  assert.equal(result.gates.unitTests, true);
+  assert.equal(result.gates.build, true);
+  assert.equal(result.gates.visualQa, true);
+});
+
 test('Critical application change does not wait for independent QA', () => {
   const result = classifyChange(loadFixture('single-line-auth'));
   assert.equal(result.riskLevel, 'critical');

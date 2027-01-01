@@ -142,6 +142,16 @@ export const PATH_RULES = Object.freeze([
   },
   {
     level: "high",
+    id: "design-system-pin",
+    test: (p) => p === "design-system.lock.json" || p === "scripts/check-design-system.mjs",
+  },
+  {
+    level: "medium",
+    id: "generated-design-system",
+    test: (p) => p.startsWith("src/generated/design-system/"),
+  },
+  {
+    level: "high",
     id: "tooling-config",
     test: (p) =>
       /^playwright\.config\./.test(p) ||
@@ -505,13 +515,13 @@ export function classifyChange(input = {}) {
   const impact = {
     docs: files.every((f) => /^docs\//.test(String(f.path ?? "")) || /\.(md|mdx|txt)$/.test(String(f.path ?? ""))),
     styles: presentationOnly || files.some((f) => /\.(css|scss|sass|less)$/.test(String(f.path ?? ""))),
-    components: files.some((f) => /^(src\/components|src\/layouts|src\/scripts)\//.test(String(f.path ?? ""))),
+    components: files.some((f) => /^(src\/components|src\/layouts|src\/scripts|src\/generated\/design-system)\//.test(String(f.path ?? ""))),
     frontend: !presentationOnly && files.some((f) => /^src\//.test(String(f.path ?? "")) && !/^src\/(pages\/api|middleware\.|lib\/|auth\/|db\/|styles\/)/.test(String(f.path ?? "")) && !/\.(css|scss|sass|less)$/.test(String(f.path ?? ""))),
     backend: files.some((f) => /^src\/(pages\/api|middleware\.|lib\/|auth\/|db\/)/.test(String(f.path ?? ""))),
     database: files.some((f) => /\.sql$|(^|\/)migrations?\//.test(String(f.path ?? ""))),
     dependencies: files.some((f) => ["package.json", "package-lock.json"].includes(String(f.path ?? ""))),
     security: files.some((f) => /(^|\/)(auth|middleware|security)(\/|\.)/.test(String(f.path ?? "")) ||
-      (String(f.path ?? "").startsWith("src/") && [...(Array.isArray(f.added) ? f.added : []), ...(Array.isArray(f.removed) ? f.removed : [])]
+      (String(f.path ?? "").startsWith("src/") && !String(f.path ?? "").startsWith("src/generated/design-system/") && [...(Array.isArray(f.added) ? f.added : []), ...(Array.isArray(f.removed) ? f.removed : [])]
         .some((line) => /authorization|isAuthorized|canAccess|canDownload|hasPermission|requirePermission|verifyToken|requireRole|access.?control|session/i.test(String(line))))),
   };
   const impactKnown = files.length > 0 && files.every((f) => PATH_RULES.some((r) => r.test(String(f.path ?? ""))));
