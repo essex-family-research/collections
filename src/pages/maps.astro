@@ -6,6 +6,7 @@
 // which re-verify and fail closed). Guests get metadata + blurred
 // preview/placeholder; originals are member-only server-side.
 import "../styles/maps.css";
+import Menubar from "../components/Menubar.astro";
 import { env as workerEnv } from "cloudflare:workers";
 import { verifyIdentitySignature } from "../lib/wills/server/identity";
 import { runtimeEnv } from "../lib/wills/server/http";
@@ -56,24 +57,22 @@ const I = {
     <meta name="description" content="Search historic maps of Essex towns, parishes and places. Members can view and download the originals." />
   </head>
   <body data-member={member ? "true" : "false"}>
-    <header class="m-header">
-      <div class="m-header-inner">
-        <a class="m-brand" href="/maps">
-          <span class="m-brand-badge">W</span>
-          <span class="m-brand-name">Essex Family Research</span>
-        </a>
-        <nav class="m-nav" aria-label="Sections">
-          <a href="/maps" aria-current="page">Maps</a>
-          <a href="/wills">Wills</a>
-          <a href="/learning">Learning</a>
-          <a href="/mysteries">Mysteries</a>
-          <a href="/community">Community</a>
-        </nav>
-        <button type="button" class="m-search-focus" id="map-search-focus" aria-label="Search maps" set:html={I.search} />
-      </div>
-    </header>
+    <!-- shared menubar v11 (fixed 52px bar + mega dropdowns) -->
+    <Menubar current="maps" member={member} returnPath="/maps" />
 
-    <main class="m-main">
+    <div class="page-behind">
+      <!-- breadcrumb: Home > Collections > Maps (shared v11 standard) -->
+      <div class="page-shell">
+        <nav class="breadcrumb" aria-label="Breadcrumb">
+          <a href="/">Home</a>
+          <span class="bc-sep" aria-hidden="true">›</span>
+          <span>Collections</span>
+          <span class="bc-sep" aria-hidden="true">›</span>
+          <span aria-current="page">Maps</span>
+        </nav>
+      </div>
+
+      <main class="m-main">
       <section class="m-hero">
         <h1>Maps.</h1>
         <p class="m-lede">Historic maps of Essex towns, parishes and places — search by town, parish or place, then view the whole sheet.</p>
@@ -119,6 +118,7 @@ const I = {
         <div class="m-list" id="maps-list" hidden></div>
       </section>
     </main>
+    </div><!-- /.page-behind (viewer stays outside: fixed overlay, never blurred) -->
 
     <div class="m-viewer" id="viewer" role="dialog" aria-modal="true" aria-label="Map viewer" hidden>
       <div class="m-viewer-bar">

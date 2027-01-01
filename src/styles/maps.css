@@ -7,24 +7,13 @@ html{scroll-behavior:smooth}
 body{margin:0;background:var(--bg);color:var(--ink);font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Helvetica Neue",Helvetica,Arial,sans-serif;-webkit-font-smoothing:antialiased}
 button{font:inherit;background:none;border:0;cursor:pointer;color:inherit}
 a{color:var(--accent)}
-.m-header{position:sticky;top:0;z-index:40;background:rgba(255,255,255,.82);backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px)}
-.m-header-inner{margin:0 auto;display:flex;max-width:1200px;flex-wrap:wrap;align-items:center;column-gap:28px;row-gap:8px;padding:14px 20px}
-@media(min-width:640px){.m-header-inner{padding-left:32px;padding-right:32px}}
-.m-brand{display:flex;align-items:center;gap:10px;text-align:left;text-decoration:none;color:var(--ink)}
-.m-brand-badge{display:flex;height:28px;width:28px;align-items:center;justify-content:center;border-radius:999px;background:#1d1d1f;font-size:13px;font-weight:600;color:#fff}
-.m-brand-name{font-size:15px;font-weight:500;letter-spacing:-.01em}
-.m-nav{order:3;display:flex;width:100%;gap:2px;overflow-x:auto}
-@media(min-width:640px){.m-nav{order:2;width:auto;flex:1;justify-content:center}}
-.m-nav a{white-space:nowrap;border-radius:999px;padding:6px 12px;font-size:14px;color:var(--gray);text-decoration:none}
-.m-nav a:hover{color:#000}
-.m-nav a[aria-current="page"]{font-weight:500;color:#000}
-.m-search-focus{order:2;margin-left:auto;border-radius:999px;padding:8px;color:var(--gray)}
-@media(min-width:640px){.m-search-focus{order:3;margin-left:0}}
-.m-search-focus:hover{background:rgba(0,0,0,.05);color:#000}
-.m-main{margin:0 auto;max-width:1200px;padding:0 20px 112px}
-@media(min-width:640px){.m-main{padding-left:32px;padding-right:32px}}
-.m-hero{padding:56px 0 48px;text-align:center}
-@media(min-width:640px){.m-hero{padding-top:80px}}
+/* Shell standard (menubar v11): max-width 1280, side padding 22px /
+   16px <=760px, bottom page padding 22px / 16px. Old .m-header styles
+   removed with the header markup (replaced by src/components/Menubar.astro). */
+.m-main{margin:0 auto;max-width:1280px;padding:0 22px 22px}
+@media(max-width:760px){.m-main{padding:0 16px 16px}}
+/* Hero sits 22px below the breadcrumb (shared v11 top spacing). */
+.m-hero{padding:22px 0 48px;text-align:center}
 .m-hero h1{margin:0;font-size:clamp(44px,7vw,64px);font-weight:600;line-height:1.05;letter-spacing:-.02em}
 .m-lede{margin:16px auto 0;max-width:576px;font-size:19px;line-height:1.35;color:var(--gray)}
 .m-search{margin:36px auto 0;display:flex;max-width:576px;align-items:center;gap:8px;border-radius:999px;background:#fff;padding:6px 6px 6px 16px;box-shadow:0 1px 3px rgba(0,0,0,.06);border:1px solid rgba(0,0,0,.04)}
@@ -82,8 +71,9 @@ a{color:var(--accent)}
 .m-row-actions button,.m-row-actions a{font-size:15px;color:var(--accent);text-decoration:none;padding:0}
 .m-row-actions button:hover,.m-row-actions a:hover{text-decoration:underline}
 .m-status{margin-top:20px;font-size:15px;color:var(--gray)}
-/* Viewer */
-.m-viewer{position:fixed;inset:0;z-index:60;display:flex;flex-direction:column;background:var(--panel)}
+/* Viewer (z-index above the fixed menubar v11 bar, z 100: the fullscreen
+   modal must cover page chrome). */
+.m-viewer{position:fixed;inset:0;z-index:110;display:flex;flex-direction:column;background:var(--panel)}
 .m-viewer[hidden]{display:none}
 .m-viewer-bar{display:flex;height:56px;flex-shrink:0;align-items:center;gap:4px;padding:0 12px;background:#fff}
 @media(min-width:640px){.m-viewer-bar{padding:0 20px}}
