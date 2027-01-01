@@ -15,18 +15,26 @@
 import { defineMiddleware } from "astro:middleware";
 import {
   canonicalLocation,
+  canonicalScriptHashes,
   isBlockedCollectionsPath,
   securityHeaders,
 } from "./lib/routing";
 
-function applySecurityHeaders(headers: Headers): void {
-  for (const [name, value] of Object.entries(securityHeaders())) {
+let scriptHashesPromise: Promise<string[]> | undefined;
+function scriptHashes(): Promise<string[]> {
+  scriptHashesPromise ??= canonicalScriptHashes();
+  return scriptHashesPromise;
+}
+
+function applySecurityHeaders(headers: Headers, hashes: readonly string[]): void {
+  for (const [name, value] of Object.entries(securityHeaders(hashes))) {
     if (!headers.has(name)) headers.set(name, value);
   }
 }
 
 export const onRequest = defineMiddleware(async (context, next) => {
   const { pathname, search } = context.url;
+  const hashes = await scriptHashes();
 
   if (isBlockedCollectionsPath(pathname)) {
     return applyTo(
@@ -34,6 +42,7 @@ export const onRequest = defineMiddleware(async (context, next) => {
         status: 404,
         headers: { "Content-Type": "text/plain; charset=utf-8" },
       }),
+      hashes,
     );
   }
 
@@ -43,14 +52,15 @@ export const onRequest = defineMiddleware(async (context, next) => {
   if (location !== null) {
     return applyTo(
       new Response(null, { status: 308, headers: { Location: location } }),
+      hashes,
     );
   }
 
   const response = await next();
-  return applyTo(response);
+  return applyTo(response, hashes);
 });
 
-function applyTo(response: Response): Response {
-  applySecurityHeaders(response.headers);
+function applyTo(response: Response, hashes: readonly string[]): Response {
+  applySecurityHeaders(response.headers, hashes);
   return response;
 }

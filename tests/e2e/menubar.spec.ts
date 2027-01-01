@@ -86,20 +86,21 @@ test("@menubar guest bar: one line, correct hrefs, 52px bar, Collections marked 
     expect(bar, `${path} bar box`).toEqual({ x: 0, y: 0, w: 1440, h: 52 });
 
     // Guest: Sign in + Create account on ONE line, no avatar.
-    const signin = page.locator(".signin");
-    const cta = page.locator(".cta");
+    const signin = page.locator(".account .signin");
+    const cta = page.locator(".account .cta");
     await expect(signin).toBeVisible();
     await expect(cta).toBeVisible();
     expect(await signin.getAttribute("href")).toBe(`/sign-in?returnTo=${ret}`);
     expect(await cta.getAttribute("href")).toBe("/wall/signup");
-    const sb = await box(page, ".signin");
-    const cb = await box(page, ".cta");
+    const sb = await box(page, ".account .signin");
+    const cb = await box(page, ".account .cta");
     expect(Math.abs(centerY(sb) - centerY(cb)), `${path} guest actions one line`).toBeLessThanOrEqual(1);
     expect(sb.x + sb.w, `${path} sign-in left of CTA`).toBeLessThanOrEqual(cb.x);
-    await expect(page.locator(".avatarBtn")).toHaveCount(0);
+    // Canonical markup always renders the avatar button; guest CSS hides it.
+    await expect(page.locator(".avatarBtn")).toBeHidden();
 
     // Full desktop nav.
-    const nav = page.locator("#ef-top nav");
+    const nav = page.locator("#top nav");
     for (const name of ["Home", "Learning", "Community"])
       await expect(nav.getByRole("link", { name, exact: true })).toBeVisible();
     for (const name of ["Collections", "Mysteries"])
@@ -118,6 +119,77 @@ test("@menubar guest bar: one line, correct hrefs, 52px bar, Collections marked 
     await expect(page.locator("#map-search-focus")).toHaveCount(0);
 
     expect(await overflow(page), `${path} overflow at 1440`).toBeLessThanOrEqual(0);
+  }
+});
+
+test("@menubar canonical chrome: one shared header/footer from design-system artifacts", async ({ page, request }) => {
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await mockPages(page);
+
+  for (const path of ["/maps", "/wills"]) {
+    // Canonical trailing-slash nav/footer targets resolve.
+    expect((await request.get(`${path}/`)).status()).toBe(200);
+    await page.goto(path);
+
+    // Exactly one shared header and footer; no legacy local chrome.
+    await expect(page.locator("header.site-header[data-menubar]")).toHaveCount(1);
+    await expect(page.locator("header")).toHaveCount(1);
+    await expect(page.locator("header.site-header")).toHaveAttribute("id", "top");
+    await expect(page.locator("footer.efr-footer")).toHaveCount(1);
+    await expect(page.locator("footer")).toHaveCount(1);
+    await expect(page.locator(".w-footer, #ef-top")).toHaveCount(0);
+
+    // Canonical primary navigation config.
+    const nav = page.locator("#top nav");
+    await expect(nav).toHaveAttribute("aria-label", "Main");
+    for (const [href, name] of [
+      ["/", "Home"],
+      ["/learning/", "Learning"],
+      ["/community", "Community"],
+    ] as const)
+      await expect(nav.getByRole("link", { name, exact: true })).toHaveAttribute("href", href);
+    for (const name of ["Collections", "Mysteries"])
+      await expect(nav.getByRole("button", { name, exact: true })).toBeVisible();
+
+    // Canonical brand logo assets (webp + srcset) exist and render.
+    const logo = page.locator(".brand .logoImg");
+    expect(await logo.getAttribute("src")).toBe("/collections/wood-logo-288.webp");
+    expect(await logo.getAttribute("srcset")).toBe(
+      "/collections/wood-logo-144.webp 144w, /collections/wood-logo-288.webp 288w",
+    );
+    expect(
+      await logo.evaluate((el) => (el as HTMLImageElement).complete && (el as HTMLImageElement).naturalWidth > 0),
+    ).toBe(true);
+
+    // Canonical Collections mega links (design-system navigation.json).
+    const mega = page.locator("#mega-collections");
+    for (const [href, text] of [
+      ["/maps/", "Maps"],
+      ["/wills/", "Wills"],
+      ["https://essexfr.org/search", "Search all records"],
+      ["https://www.essexarchivesonline.co.uk/", "Archives"],
+      ["/learning/phillimore-atlas-and-the-borders-of-essex/", "Map guides"],
+      ["https://essexfr.org/contact", "Request help"],
+    ] as const)
+      await expect(mega.locator(`a[href="${href}"]`).first()).toHaveText(text);
+
+    // Canonical footer: Explore/About/Sources columns, single link system.
+    const foot = page.locator("footer.efr-footer");
+    for (const heading of ["Explore", "About", "Sources"])
+      await expect(foot.getByRole("heading", { name: heading })).toBeAttached();
+    await expect(foot.locator(".foot-links")).toHaveCount(0);
+    for (const href of ["/maps/", "/wills/", "/learning/", "/mysteries/"])
+      await expect(foot.locator(`a[href="${href}"]`)).toBeAttached();
+    expect(await foot.evaluate((el) => getComputedStyle(el).backgroundImage)).toContain(
+      "linear-gradient",
+    );
+
+    // Canonical generated CSS is live (fixed 52px bar, centred 1280 shell).
+    expect(await page.locator(".site-header").evaluate((el) => getComputedStyle(el).position)).toBe(
+      "fixed",
+    );
+    expect((await box(page, ".bar")).h).toBe(52);
+    expect((await box(page, ".barInner")).w).toBeLessThanOrEqual(1280);
   }
 });
 
@@ -160,13 +232,17 @@ test("@menubar Collections mega: full-width panel, page blur, Escape and outside
   await expectPageBlur(page);
   expect(await trigger.getAttribute("aria-expanded")).toBe("true");
 
-  // Current page marked inside the mega.
+  // Current page marked inside the mega (canonical big link).
   await expect(mega.locator('.big[aria-current="page"]')).toHaveText("Wills");
-  // Only verified destinations (no invented Parishes/Archives/help URLs).
-  await expect(mega.locator('a.big[href="/maps"]')).toBeVisible();
-  await expect(mega.locator('a[href="/wills"]')).toHaveCount(2); // big + "Wills catalogue"
-  await expect(mega.locator('a[href="/learning"]')).toBeVisible();
-  await expect(mega.locator('a[href="/community"]')).toBeVisible();
+  // Canonical Collections navigation config (design-system navigation.json).
+  await expect(mega.locator('a.big[href="/maps/"]')).toHaveText("Maps");
+  await expect(mega.locator('a.big[href="/wills/"]')).toHaveText("Wills");
+  await expect(mega.locator('a[href="/wills/"]')).toHaveCount(2); // big Wills + "How to read a will"
+  await expect(mega.locator('a[href="/maps/"]')).toHaveCount(2); // big Maps + "Parishes"
+  await expect(mega.locator('a[href="/learning/phillimore-atlas-and-the-borders-of-essex/"]')).toBeVisible();
+  await expect(mega.locator('a[href="https://essexfr.org/search"]')).toBeVisible();
+  await expect(mega.locator('a[href="https://www.essexarchivesonline.co.uk/"]')).toBeVisible();
+  await expect(mega.locator('a[href="https://essexfr.org/contact"]')).toBeVisible();
 
   // Escape closes.
   await page.keyboard.press("Escape");
@@ -203,10 +279,17 @@ test("@menubar Mysteries mega opens, and only one mega is open at a time", async
   expect(await cTrigger.getAttribute("aria-expanded")).toBe("false");
   expect(await mTrigger.getAttribute("aria-expanded")).toBe("true");
 
-  // Only verified Mysteries destination.
-  for (const link of await mysteries.locator("a.big").all())
-    expect(await link.getAttribute("href")).toBe("/mysteries");
-  await expect(mysteries.locator('a[href="/learning"]')).toBeVisible();
+  // Canonical Mysteries navigation config (design-system navigation.json).
+  expect(
+    await mysteries.locator("a.big").evaluateAll((els) =>
+      els.map((el) => [el.getAttribute("href"), el.textContent?.trim()]),
+    ),
+  ).toEqual([
+    ["/mysteries/#core-parishes", "Core Parishes"],
+    ["/mysteries/#ring-project", "Ring Project"],
+    ["/mysteries/", "All Mysteries"],
+  ]);
+  await expect(mysteries.locator('a[href="/learning/#research-strategies"]')).toBeVisible();
   await expect(mysteries.locator('a[href="/community"]')).toBeVisible();
 
   // Toggle closes.
@@ -221,63 +304,84 @@ test("@menubar Mysteries mega opens, and only one mega is open at a time", async
   await expect(collections).toBeHidden();
 });
 
-test("@menubar mobile 390: burger shown, nav hidden, one-line guest bar, burger panel links", async ({ page }) => {
+test("@menubar mobile 390: canonical burger panel, auth in panel, focus/Escape/inert", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await mockPages(page);
   await page.goto("/wills");
 
   // Nav hidden, burger visible, brand text hidden <=980px, logo 32px <=480px.
-  await expect(page.locator("#ef-top nav")).toBeHidden();
+  await expect(page.locator("#top nav")).toBeHidden();
   await expect(page.locator(".burger")).toBeVisible();
   await expect(page.locator(".brand span")).toBeHidden();
   const logo = await box(page, ".logoImg");
   expect(logo.w).toBe(32);
   expect(logo.h).toBe(32);
 
-  // Guest Sign in + Create account stay one line beside the burger.
-  const sb = await box(page, ".signin");
-  const cb = await box(page, ".cta");
-  const bb = await box(page, ".burger");
-  expect(Math.abs(centerY(sb) - centerY(cb))).toBeLessThanOrEqual(1);
-  expect(Math.abs(centerY(sb) - centerY(bb))).toBeLessThanOrEqual(1);
-  expect(sb.x + sb.w).toBeLessThanOrEqual(cb.x);
-  expect(cb.x + cb.w).toBeLessThanOrEqual(bb.x);
+  // Canonical mobile bar: guest auth actions move into the burger panel
+  // instead of sitting beside the burger; the avatar stays hidden.
+  await expect(page.locator(".account .signin")).toBeHidden();
+  await expect(page.locator(".account .cta")).toBeHidden();
+  await expect(page.locator(".avatarBtn")).toBeHidden();
+  expect((await box(page, ".bar")).h).toBe(52);
   expect(await overflow(page), "no overflow at 390").toBeLessThanOrEqual(0);
 
-  // Burger opens the full-width frosted panel with stacked big links.
-  const panel = page.locator("#mega-burger");
+  // Burger opens the full-width frosted canonical mobile panel (mega-mobile).
+  const panel = page.locator("#mega-mobile");
   const burger = page.locator(".burger");
   expect(await burger.getAttribute("aria-haspopup")).toBe("true");
   expect(await burger.getAttribute("aria-expanded")).toBe("false");
+  await expect(panel).toHaveAttribute("inert", "");
   await burger.dispatchEvent("click");
   await expect(panel).toBeVisible();
+  await expect(panel).not.toHaveAttribute("inert", "");
   await expect(page.locator("body")).toHaveClass(/menu-open/);
   // Wait for the .3s open transition (translateY(-10px) -> none) to settle.
   await expect.poll(() => panel.evaluate((el) => getComputedStyle(el).transform)).toBe("none");
-  const pb = await box(page, "#mega-burger");
+  const pb = await box(page, "#mega-mobile");
   expect(pb.x).toBe(0);
   expect(pb.w).toBe(390);
   expect(pb.y).toBe(52);
   await expectPageBlur(page);
 
-  const links = panel.locator("a.big");
-  await expect(links).toHaveCount(6);
-  const texts = await links.allTextContents();
-  expect(texts.map((t) => t.trim())).toEqual(["Home", "Maps", "Wills", "Learning", "Mysteries", "Community"]);
-  // Stacked single column: each link starts below the previous one.
-  const boxes = await links.evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().y)));
-  for (let i = 1; i < boxes.length; i++) expect(boxes[i]).toBeGreaterThan(boxes[i - 1]);
+  // Canonical mobile panel: Home/Learning/Community big links, collection
+  // and mystery sublinks, then both guest auth actions.
+  expect((await panel.locator("a.big").allTextContents()).map((t) => t.trim())).toEqual([
+    "Home",
+    "Learning",
+    "Community",
+  ]);
+  for (const href of [
+    "/maps/",
+    "/wills/",
+    "/mysteries/#core-parishes",
+    "/mysteries/#ring-project",
+    "/mysteries/",
+  ])
+    await expect(panel.locator(`a[href="${href}"]`)).toBeVisible();
+  const signin = panel.locator(".mm-auth .signin");
+  const cta = panel.locator(".mm-auth .cta");
+  await expect(signin).toBeVisible();
+  await expect(cta).toBeVisible();
+  expect(await signin.getAttribute("href")).toBe("/sign-in?returnTo=%2Fwills");
+  expect(await cta.getAttribute("href")).toBe("/wall/signup");
+  // Stacked single column: each panel section starts below the previous one.
+  const order = await panel
+    .locator(".megaInner > div")
+    .evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().y)));
+  for (let i = 1; i < order.length; i++) expect(order[i]).toBeGreaterThan(order[i - 1]);
   expect(await overflow(page), "no overflow with burger open").toBeLessThanOrEqual(0);
 
-  // Escape closes and resets aria-expanded.
+  // Escape closes, restores aria-expanded/inert and returns focus to trigger.
   await page.keyboard.press("Escape");
   await expect(panel).toBeHidden();
+  await expect(panel).toHaveAttribute("inert", "");
   expect(await burger.getAttribute("aria-expanded")).toBe("false");
   await expect(page.locator("body")).not.toHaveClass(/menu-open/);
+  await expect(burger).toBeFocused();
 
   // Logged-in mobile would render logo + avatar/triangle + burger — cannot
   // be forged here (see file header).
-  await expect(page.locator(".avatarBtn")).toHaveCount(0);
+  await expect(page.locator(".avatarBtn")).toBeHidden();
 });
 
 test("@menubar breadcrumb + 1280/22/16 shell standard equal across pages within 1px", async ({ page }) => {
@@ -352,8 +456,8 @@ test("@menubar desktop gaps: brand-to-Home and Community-to-account measured", a
   await page.goto("/wills");
 
   const brand = await box(page, ".brand");
-  const home = await box(page, '#ef-top nav a[href="/"]');
-  const community = await box(page, '#ef-top nav a[href="/community"]');
+  const home = await box(page, '#top nav a[href="/"]');
+  const community = await box(page, '#top nav a[href="/community"]');
   const account = await box(page, ".account");
 
   const brandToHome = home.x - (brand.x + brand.w);
@@ -412,7 +516,7 @@ test("@menubar screenshots: guest bars, Collections mega blur, mobile burger", a
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/wills");
   await page.locator(".burger").dispatchEvent("click");
-  await expect(page.locator("#mega-burger")).toBeVisible();
+  await expect(page.locator("#mega-mobile")).toBeVisible();
   await page.waitForTimeout(450);
   await page.screenshot({ path: "test-results/menubar-v11/mobile-burger-open.png" });
   await page.keyboard.press("Escape");
@@ -420,7 +524,7 @@ test("@menubar screenshots: guest bars, Collections mega blur, mobile burger", a
   // Mobile Maps burger as well (both pages ship the same panel).
   await page.goto("/maps");
   await page.locator(".burger").dispatchEvent("click");
-  await expect(page.locator("#mega-burger")).toBeVisible();
+  await expect(page.locator("#mega-mobile")).toBeVisible();
   await page.waitForTimeout(450);
   await page.screenshot({ path: "test-results/menubar-v11/mobile-burger-open-maps.png" });
 });

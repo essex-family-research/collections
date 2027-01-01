@@ -90,6 +90,7 @@ test("middleware wires the routing helpers (redirect/blocklist/headers)", () => 
   const mw = readFileSync(join(root, "src/middleware.ts"), "utf8");
   for (const fn of [
     "canonicalLocation",
+    "canonicalScriptHashes",
     "isBlockedCollectionsPath",
     "securityHeaders",
   ])
@@ -197,6 +198,19 @@ test("docs carry the exact six routes and no www /maps* pattern", () => {
 });
 
 /* ------------------------------- CSP / CORS -------------------------------- */
+
+test("CSP allows the canonical inline Menubar behaviour by exact hash only", async () => {
+  const hashes = await R.canonicalScriptHashes();
+  assert.equal(hashes.length, 1);
+  assert.match(hashes[0], /^'sha256-[A-Za-z0-9+/=]+'$/);
+  const csp = R.contentSecurityPolicy(hashes);
+  assert.ok(csp.includes(`script-src 'self' ${hashes[0]}`));
+  assert.ok(!/script-src[^;]*unsafe-inline/.test(csp), "script-src never allows unsafe-inline");
+  assert.ok(!csp.includes("unsafe-eval"));
+  assert.ok(!csp.includes("*"));
+  assert.equal(R.securityHeaders(hashes)["Content-Security-Policy"], csp);
+  assert.equal(R.securityHeaders()["Content-Security-Policy"], R.CONTENT_SECURITY_POLICY);
+});
 
 test("CSP string: script-src 'self', no unsafe-eval, no wildcard", () => {
   const csp = R.CONTENT_SECURITY_POLICY;

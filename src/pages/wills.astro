@@ -8,8 +8,16 @@
 // API routes still re-verify and fail closed; catalogue behaviour is
 // unchanged. A missing/invalid identity (or any error) falls back to an
 // honest guest bar. Never cached per-request.
+import "../generated/design-system/tokens.css";
 import "../styles/wills.css";
+import "../styles/shell.css";
 import Menubar from "../components/Menubar.astro";
+import {
+	footerCss,
+	menubarCss,
+	menubarScript,
+	renderCollectionsFooter,
+} from "../lib/chrome";
 import { env as workerEnv } from "cloudflare:workers";
 import { verifyIdentitySignature } from "../lib/wills/server/identity";
 import { runtimeEnv } from "../lib/wills/server/http";
@@ -27,6 +35,7 @@ const identity = await verifyIdentitySignature(Astro.request, env).catch(() => n
 const member = identity !== null;
 // Member hint is per-request: never cache this SSR page.
 Astro.response.headers.set("Cache-Control", "private, no-store");
+const footerHtml = renderCollectionsFooter();
 
 const chips = ["Aylett", "Fyfield", "Yeoman", "South Weald"];
 ---
@@ -60,10 +69,12 @@ const chips = ["Aylett", "Fyfield", "Yeoman", "South Weald"];
 			property="og:description"
 			content="Search historic wills from Essex parishes and beyond by surname, parish, occupation or archive reference."
 		/>
+		<style is:global set:html={menubarCss} />
+		<style is:global set:html={footerCss} />
 	</head>
 	<body data-member={member ? "true" : "false"}>
-		<!-- shared menubar v11 (fixed 52px bar + mega dropdowns) -->
-		<Menubar current="wills" member={member} returnPath="/wills" />
+		<!-- shared Menubar/Footer (pinned design-system artifacts) -->
+		<Menubar member={member} />
 
 		<div class="page-behind">
 			<!-- breadcrumb: Home > Collections > Wills (shared v11 standard) -->
@@ -413,14 +424,11 @@ const chips = ["Aylett", "Fyfield", "Yeoman", "South Weald"];
 				</div>
 			</main>
 
-			<footer class="w-footer">
-				<div class="w-footer-inner">
-					<span>Essex Family Research</span>
-					<span>Wills archive</span>
-				</div>
-			</footer>
+			<Fragment set:html={footerHtml} />
 			</div><!-- /.w-page -->
 		</div><!-- /.page-behind (dialogs stay outside: never blurred) -->
+
+		<script is:inline set:html={menubarScript} />
 
 		<!-- detail dialog (content rendered client-side) -->
 		<dialog class="w-detail" id="wills-detail" aria-label="Will detail"></dialog>

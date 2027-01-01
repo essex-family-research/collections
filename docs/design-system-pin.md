@@ -1,10 +1,14 @@
 # Shared Design System pin (Phase 1)
 
 This repository pins the Essex Family Research Shared Design System and
-Engineering Standards v1.0.0 as generated artifacts. Phase 1 adds pins/checks
-and documentation only; **no Maps/Wills UI, page markup, CSS or visual output
-is switched to shared Menubar/Footer or editorial CSS**. Visual adoption is
-Phase 2+ with owner-approved verification.
+Engineering Standards v1.0.0 as generated artifacts. Phase 1 added
+pins/checks and documentation only; **no Maps/Wills UI, page markup, CSS or
+visual output was switched to shared Menubar/Footer or editorial CSS** at
+pin time. Phase 2 (collections chrome adoption) now renders the shared
+Menubar/Footer/navigation on `/maps` and `/wills` from the pinned artifacts
+through a thin consumer adapter (`src/lib/chrome.ts` +
+`src/components/Menubar.astro`); editorial CSS adoption remains Phase 3+
+with owner-approved verification.
 
 ## Pinned release
 
@@ -44,6 +48,10 @@ repository.
 ## Boundaries
 
 - Existing `maps.css` formatting debt remains separate and untouched.
-- No database, authentication, API contract, DNS, routing, deploy or
-  production change.
+- Chrome adoption reuses existing same-origin auth/profile/community paths
+  and the verified member hint; no database, authentication, API contract,
+  DNS, routing, deploy or production change. The pinned generated artifacts
+  and lock are unchanged (rollback = revert the chrome adoption PR).
+- Local Menubar/menubar CSS/Wills footer duplication is retired; shared
+  chrome comes only from the pinned artifacts.
 - Existing Playwright E2E/visual checks remain the regression gate.

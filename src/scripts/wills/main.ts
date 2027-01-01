@@ -10,8 +10,6 @@
  *  - hand View/Download controls to lane C via `initWillViewer`
  */
 
-import "../menubar.ts";
-
 import {
   SEARCH_DEFAULT_LIMIT,
   defaultSort,

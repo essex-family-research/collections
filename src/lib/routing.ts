@@ -6,6 +6,7 @@
  * Everything here is fail-closed and same-origin only: no CORS, no cookie
  * handling, no widening of any existing header.
  */
+import { menubarScript } from "../generated/design-system/adapters/astro.mjs";
 
 /** Exact slashless page forms that 308 to their canonical trailing slash. */
 const CANONICAL_PAGES = ["/maps", "/wills"] as const;
@@ -54,13 +55,37 @@ export const CONTENT_SECURITY_POLICY =
 export const REFERRER_POLICY = "strict-origin-when-cross-origin";
 
 /**
+ * Exact CSP source hashes for the canonical inline scripts the shared chrome
+ * emits (the pinned design-system Menubar behaviour is inline by design).
+ * Hashing keeps `script-src 'self'` strict — no `'unsafe-inline'`, no
+ * `'unsafe-eval'`, no wildcards.
+ */
+export async function canonicalScriptHashes(): Promise<string[]> {
+  const digest = await crypto.subtle.digest(
+    "SHA-256",
+    new TextEncoder().encode(menubarScript),
+  );
+  let binary = "";
+  for (const byte of new Uint8Array(digest)) binary += String.fromCharCode(byte);
+  return [`'sha256-${btoa(binary)}'`];
+}
+
+export function contentSecurityPolicy(scriptHashes: readonly string[] = []): string {
+  if (scriptHashes.length === 0) return CONTENT_SECURITY_POLICY;
+  return CONTENT_SECURITY_POLICY.replace(
+    "script-src 'self'",
+    `script-src 'self' ${scriptHashes.join(" ")}`,
+  );
+}
+
+/**
  * Headers middleware adds ONLY when absent (never overrides an existing
  * CSP/Referrer-Policy — the Scalar docs page keeps its own stricter pair —
  * and never touches Cache-Control). No CORS headers, no cookies, ever.
  */
-export function securityHeaders(): Record<string, string> {
+export function securityHeaders(scriptHashes: readonly string[] = []): Record<string, string> {
   return {
-    "Content-Security-Policy": CONTENT_SECURITY_POLICY,
+    "Content-Security-Policy": contentSecurityPolicy(scriptHashes),
     "X-Content-Type-Options": "nosniff",
     "Referrer-Policy": REFERRER_POLICY,
   };

@@ -5,8 +5,16 @@
 // (no nonce claim here — single-use claim stays on the API routes,
 // which re-verify and fail closed). Guests get metadata + blurred
 // preview/placeholder; originals are member-only server-side.
+import "../generated/design-system/tokens.css";
 import "../styles/maps.css";
+import "../styles/shell.css";
 import Menubar from "../components/Menubar.astro";
+import {
+  footerCss,
+  menubarCss,
+  menubarScript,
+  renderCollectionsFooter,
+} from "../lib/chrome";
 import { env as workerEnv } from "cloudflare:workers";
 import { verifyIdentitySignature } from "../lib/wills/server/identity";
 import { runtimeEnv } from "../lib/wills/server/http";
@@ -18,6 +26,7 @@ const identity = await verifyIdentitySignature(Astro.request, env).catch(() => n
 const member = identity !== null;
 // Member hint is per-request: never cache this SSR page.
 Astro.response.headers.set("Cache-Control", "private, no-store");
+const footerHtml = renderCollectionsFooter();
 
 const icon = (paths: string, size = 18) =>
   `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;
@@ -60,10 +69,12 @@ const I = {
     <meta property="og:type" content="website" />
     <meta property="og:title" content="Maps — Essex Family Research" />
     <meta property="og:description" content="Search historic maps of Essex towns, parishes and places. Members can view and download the originals." />
+    <style is:global set:html={menubarCss} />
+    <style is:global set:html={footerCss} />
   </head>
   <body data-member={member ? "true" : "false"}>
-    <!-- shared menubar v11 (fixed 52px bar + mega dropdowns) -->
-    <Menubar current="maps" member={member} returnPath="/maps" />
+    <!-- shared Menubar/Footer (pinned design-system artifacts) -->
+    <Menubar member={member} />
 
     <div class="page-behind">
       <!-- breadcrumb: Home > Collections > Maps (shared v11 standard) -->
@@ -123,7 +134,10 @@ const I = {
         <div class="m-list" id="maps-list" hidden></div>
       </section>
     </main>
+      <Fragment set:html={footerHtml} />
     </div><!-- /.page-behind (viewer stays outside: fixed overlay, never blurred) -->
+
+    <script is:inline set:html={menubarScript} />
 
     <div class="m-viewer" id="viewer" role="dialog" aria-modal="true" aria-label="Map viewer" hidden>
       <div class="m-viewer-bar">

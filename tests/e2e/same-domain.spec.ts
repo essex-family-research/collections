@@ -125,8 +125,8 @@ test("@samespace @samedomain maps: namespace-clean, styled at desktop/tablet/mob
     await page.setViewportSize({ width, height });
     await page.goto("/maps/");
     await expect(page.locator(".m-card")).toHaveCount(maps.length);
-    await expect(page.locator("#ef-top .brand")).toBeVisible();
-    await assertStyledNoOverflow(page, "#ef-top .bar");
+    await expect(page.locator("#top .brand")).toBeVisible();
+    await assertStyledNoOverflow(page, "#top .bar");
     await page.screenshot({
       path: `test-results/same-domain-screenshots/maps-${name}.png`,
       fullPage: true,
@@ -146,8 +146,8 @@ test("@samespace @samedomain wills: namespace-clean, styled at desktop/tablet/mo
     await page.setViewportSize({ width, height });
     await page.goto("/wills/");
     await expect(page.locator(".w-card")).toHaveCount(search.items.length);
-    await expect(page.locator("#ef-top .brand")).toBeVisible();
-    await assertStyledNoOverflow(page, "#ef-top .bar");
+    await expect(page.locator("#top .brand")).toBeVisible();
+    await assertStyledNoOverflow(page, "#top .bar");
     await page.screenshot({
       path: `test-results/same-domain-screenshots/wills-${name}.png`,
       fullPage: true,
