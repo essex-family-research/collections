@@ -5,7 +5,7 @@ import { classifyChecks, normalizeRollup } from '../../scripts/ci/wait-for-check
 test('all completed successful checks => success', () => {
   const report = classifyChecks({
     check_runs: [
-      { name: 'quality-gate', status: 'completed', conclusion: 'success' },
+      { name: 'tests-passed', status: 'completed', conclusion: 'success' },
       { name: 'e2e', status: 'completed', conclusion: 'success' },
     ],
   });
@@ -18,7 +18,7 @@ test('all completed successful checks => success', () => {
 test('pending checks keep the watcher polling', () => {
   const report = classifyChecks({
     check_runs: [
-      { name: 'quality-gate', status: 'in_progress', conclusion: null },
+      { name: 'tests-passed', status: 'in_progress', conclusion: null },
       { name: 'build', status: 'queued', conclusion: null },
     ],
   });
@@ -71,7 +71,7 @@ test('malformed payload does not throw', () => {
 
 test('normalizeRollup maps gh check runs (capitalized enums)', () => {
   const runs = normalizeRollup([
-    { name: 'quality-gate', status: 'COMPLETED', conclusion: 'SUCCESS' },
+    { name: 'tests-passed', status: 'COMPLETED', conclusion: 'SUCCESS' },
     { name: 'e2e', status: 'IN_PROGRESS', conclusion: null },
   ]);
   assert.equal(runs[0].status, 'completed');

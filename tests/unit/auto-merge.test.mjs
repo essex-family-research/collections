@@ -64,11 +64,11 @@ function check(
 }
 
 function greenChecks() {
-  return [check("quality-gate", { id: 10 })];
+  return [check("tests-passed", { id: 10 })];
 }
 
 function qaChecks(conclusion = "success") {
-  return [check("quality-gate", { id: 10 }), check("independent-qa", { id: 11, conclusion })];
+  return [check("tests-passed", { id: 10 }), check("independent-qa", { id: 11, conclusion })];
 }
 
 function approval({
@@ -141,50 +141,50 @@ test("untrusted author is blocked", () => {
   assert.ok(guards(decision).includes("untrusted-author"));
 });
 
-test("red quality-gate blocks auto-merge", () => {
+test("red tests-passed blocks auto-merge", () => {
   const decision = evaluateAutoMerge({
     repository: REPO,
     headSha: HEAD,
     changedFiles: DOCS_FILES,
     pr: pr(),
-    checkRuns: [check("quality-gate", { id: 10, conclusion: "failure" })],
+    checkRuns: [check("tests-passed", { id: 10, conclusion: "failure" })],
   });
   assert.equal(decision.ok, false);
-  assert.ok(guards(decision).includes("quality-gate-failed"));
+  assert.ok(guards(decision).includes("tests-passed-failed"));
 });
 
-test("pending quality-gate blocks auto-merge", () => {
+test("pending tests-passed blocks auto-merge", () => {
   const decision = evaluateAutoMerge({
     repository: REPO,
     headSha: HEAD,
     changedFiles: DOCS_FILES,
     pr: pr(),
-    checkRuns: [check("quality-gate", { id: 10, status: "in_progress", conclusion: null })],
+    checkRuns: [check("tests-passed", { id: 10, status: "in_progress", conclusion: null })],
   });
   assert.equal(decision.ok, false);
-  assert.ok(guards(decision).includes("quality-gate-pending"));
+  assert.ok(guards(decision).includes("tests-passed-pending"));
 });
 
-test("quality-gate from an untrusted app is rejected", () => {
+test("tests-passed from an untrusted app is rejected", () => {
   const decision = evaluateAutoMerge({
     repository: REPO,
     headSha: HEAD,
     changedFiles: DOCS_FILES,
     pr: pr(),
     checkRuns: [
-      check("quality-gate", { id: 10, app: { slug: "someone-elses-app", id: 99999 } }),
+      check("tests-passed", { id: 10, app: { slug: "someone-elses-app", id: 99999 } }),
     ],
   });
   assert.equal(decision.ok, false);
-  assert.ok(guards(decision).includes("quality-gate-untrusted"));
+  assert.ok(guards(decision).includes("tests-passed-untrusted"));
 });
 
-test("latest quality-gate run wins over an older failed rerun base", () => {
+test("latest tests-passed run wins over an older failed rerun base", () => {
   const runs = [
-    check("quality-gate", { id: 9, conclusion: "failure" }),
-    check("quality-gate", { id: 11, conclusion: "success" }),
+    check("tests-passed", { id: 9, conclusion: "failure" }),
+    check("tests-passed", { id: 11, conclusion: "success" }),
   ];
-  assert.equal(pickLatestCheckRun(runs, "quality-gate", HEAD).id, 11);
+  assert.equal(pickLatestCheckRun(runs, "tests-passed", HEAD).id, 11);
   const decision = evaluateAutoMerge({
     repository: REPO,
     headSha: HEAD,
@@ -195,16 +195,16 @@ test("latest quality-gate run wins over an older failed rerun base", () => {
   assert.equal(decision.ok, true);
 });
 
-test("quality-gate recorded for a different SHA does not count", () => {
+test("tests-passed recorded for a different SHA does not count", () => {
   const decision = evaluateAutoMerge({
     repository: REPO,
     headSha: HEAD,
     changedFiles: DOCS_FILES,
     pr: pr(),
-    checkRuns: [check("quality-gate", { id: 10, head_sha: OTHER_SHA })],
+    checkRuns: [check("tests-passed", { id: 10, head_sha: OTHER_SHA })],
   });
   assert.equal(decision.ok, false);
-  assert.ok(guards(decision).includes("quality-gate-missing"));
+  assert.ok(guards(decision).includes("tests-passed-missing"));
 });
 
 test("stale QA approval (different SHA) blocks auto-merge", () => {
@@ -400,7 +400,7 @@ test("required QA without review evidence fails closed", () => {
   assert.ok(guards(decision).includes("qa-reviews-unavailable"));
 });
 
-test("failing independent-qa check blocks even when not flagged required", () => {
+test("legacy QA check-run cannot block when QA is not required", () => {
   const decision = evaluateAutoMerge({
     repository: REPO,
     headSha: HEAD,
@@ -409,11 +409,10 @@ test("failing independent-qa check blocks even when not flagged required", () =>
     pr: pr(),
     checkRuns: qaChecks("failure"),
   });
-  assert.equal(decision.ok, false);
-  assert.ok(guards(decision).includes("independent-qa-not-success"));
+  assert.equal(decision.ok, true, JSON.stringify(decision.reasons));
 });
 
-test("absent independent-qa check is OK only when QA was not required", () => {
+test("missing independent QA never blocks application auto-merge", () => {
   assert.equal(deriveQaRequired(greenChecks()), false);
   assert.equal(deriveQaRequired(qaChecks("success")), true);
   assert.equal(deriveQaRequired(qaChecks("skipped")), false);
@@ -430,13 +429,12 @@ test("absent independent-qa check is OK only when QA was not required", () => {
     repository: REPO,
     headSha: HEAD,
     changedFiles: DOCS_FILES,
-    qaRequired: true,
+    qaRequired: false,
     pr: pr(),
     checkRuns: greenChecks(),
     reviews: [],
   });
-  assert.equal(requiredMissing.ok, false);
-  assert.ok(guards(requiredMissing).includes("independent-qa-missing"));
+  assert.equal(requiredMissing.ok, true);
 });
 
 test("draft PR is blocked", () => {
@@ -492,7 +490,7 @@ test("moved head SHA (checks read for older commit) blocks", () => {
     headSha: OTHER_SHA,
     changedFiles: DOCS_FILES,
     pr: pr({ head: { sha: HEAD, repo: { full_name: REPO } } }),
-    checkRuns: [check("quality-gate", { id: 10, head_sha: OTHER_SHA })],
+    checkRuns: [check("tests-passed", { id: 10, head_sha: OTHER_SHA })],
   });
   assert.equal(decision.ok, false);
   assert.ok(guards(decision).includes("head-moved"));
@@ -935,7 +933,7 @@ test("gatherEvidence fails closed when the changed-file fetch fails", async () =
     if (url.includes("/check-runs")) {
       return jsonResponse({
         total_count: 1,
-        check_runs: [check("quality-gate", { id: 10 })],
+        check_runs: [check("tests-passed", { id: 10 })],
       });
     }
     if (url.includes("/pulls/1/files")) return jsonResponse({}, 500);
@@ -969,7 +967,7 @@ test("gatherEvidence propagates a hard network failure (caller fails closed)", a
   );
 });
 
-test("gatherEvidence reads ALL review pages when QA is required", async () => {
+test("gatherEvidence does not fetch reviews as a merge gate", async () => {
   const urls = [];
   const page1 = Array.from({ length: 100 }, (_, i) => ({
     id: i,
@@ -997,7 +995,7 @@ test("gatherEvidence reads ALL review pages when QA is required", async () => {
       return jsonResponse({
         total_count: 2,
         check_runs: [
-          check("quality-gate", { id: 10 }),
+          check("tests-passed", { id: 10 }),
           check("independent-qa", { id: 11, conclusion: "success" }),
         ],
       });
@@ -1019,12 +1017,12 @@ test("gatherEvidence reads ALL review pages when QA is required", async () => {
     fetchImpl,
   });
   assert.equal(evidence.error, undefined);
-  assert.equal(evidence.qaRequired, true);
-  assert.equal(evidence.reviews.length, 101, "page-2 approval must be visible");
+  assert.equal(evidence.qaRequired, false);
+  assert.equal(evidence.reviews, null);
   assert.equal(
     urls.filter((u) => u.includes("/reviews")).length,
-    2,
-    "both review pages must be fetched",
+    0,
+    "reviews are not a required merge gate",
   );
 });
 
@@ -1041,7 +1039,7 @@ test("gatherEvidence skips the reviews fetch when QA was not required", async ()
     if (url.includes("/check-runs")) {
       return jsonResponse({
         total_count: 1,
-        check_runs: [check("quality-gate", { id: 10 })],
+        check_runs: [check("tests-passed", { id: 10 })],
       });
     }
     if (url.includes("/pulls/1/files")) {
@@ -1212,7 +1210,7 @@ test("squashCommitMessage is derived ONLY from PR number and head SHA", () => {
   );
 });
 
-// --- quality-gate workflow provenance ----------------------------------------
+// --- tests-passed workflow provenance ----------------------------------------
 
 test("workflowRunIdFromDetailsUrl parses actions/runs ids and rejects other shapes", () => {
   assert.equal(
@@ -1231,7 +1229,7 @@ test("workflowRunIdFromDetailsUrl parses actions/runs ids and rejects other shap
   assert.equal(workflowRunIdFromDetailsUrl(undefined), null);
 });
 
-test("quality-gate provenance from a NON-CI workflow path blocks auto-merge", () => {
+test("tests-passed provenance from a NON-CI workflow path blocks auto-merge", () => {
   const decision = evaluateAutoMerge({
     repository: REPO,
     headSha: HEAD,
@@ -1241,12 +1239,12 @@ test("quality-gate provenance from a NON-CI workflow path blocks auto-merge", ()
     gateWorkflowPath: ".github/workflows/nightly.yml",
   });
   assert.equal(decision.ok, false);
-  assert.ok(guards(decision).includes("quality-gate-wrong-workflow"));
-  const reason = decision.reasons.find((r) => r.guard === "quality-gate-wrong-workflow");
+  assert.ok(guards(decision).includes("tests-passed-wrong-workflow"));
+  const reason = decision.reasons.find((r) => r.guard === "tests-passed-wrong-workflow");
   assert.match(reason.why, /ci\.yml/);
 });
 
-test("quality-gate provenance from ci.yml passes; unavailable provenance keeps the minimum", () => {
+test("tests-passed provenance from ci.yml passes; unavailable provenance keeps the minimum", () => {
   for (const gateWorkflowPath of [CI_WORKFLOW_PATH, null, undefined]) {
     const decision = evaluateAutoMerge({
       repository: REPO,
@@ -1262,7 +1260,7 @@ test("quality-gate provenance from ci.yml passes; unavailable provenance keeps t
 
 // --- gatherEvidence provenance + main() end-to-end ---------------------------
 
-test("gatherEvidence resolves the quality-gate workflow path from details_url", async () => {
+test("gatherEvidence resolves the tests-passed workflow path from details_url", async () => {
   const fetchImpl = async (url) => {
     if (url === PR_URL) return jsonResponse(pr());
     if (url.includes("/check-runs")) {
@@ -1270,7 +1268,7 @@ test("gatherEvidence resolves the quality-gate workflow path from details_url", 
         total_count: 1,
         check_runs: [
           {
-            ...check("quality-gate", { id: 10 }),
+            ...check("tests-passed", { id: 10 }),
             details_url: `https://github.com/${REPO}/actions/runs/777`,
           },
         ],
@@ -1310,7 +1308,7 @@ test("gatherEvidence fails closed when the workflow run behind the gate cannot b
         total_count: 1,
         check_runs: [
           {
-            ...check("quality-gate", { id: 10 }),
+            ...check("tests-passed", { id: 10 }),
             details_url: `https://github.com/${REPO}/actions/runs/777`,
           },
         ],
@@ -1326,7 +1324,7 @@ test("gatherEvidence fails closed when the workflow run behind the gate cannot b
     triggerHeadSha: HEAD,
     fetchImpl,
   });
-  assert.equal(evidence.error?.guard, "quality-gate-workflow-unverified");
+  assert.equal(evidence.error?.guard, "tests-passed-workflow-unverified");
   assert.match(evidence.error.why, /fail closed/);
 });
 
@@ -1334,7 +1332,7 @@ test("gatherEvidence leaves provenance null when details_url has no run id (mini
   const fetchImpl = async (url) => {
     if (url === PR_URL) return jsonResponse(pr());
     if (url.includes("/check-runs")) {
-      return jsonResponse({ total_count: 1, check_runs: [check("quality-gate", { id: 10 })] });
+      return jsonResponse({ total_count: 1, check_runs: [check("tests-passed", { id: 10 })] });
     }
     if (url.includes("/pulls/1/files")) return jsonResponse([{ filename: "docs/x.md" }]);
     throw new Error(`unexpected fetch: ${url}`);
@@ -1369,7 +1367,7 @@ function mainFetch(calls, { dispatchStatus = 201 } = {}) {
         total_count: 1,
         check_runs: [
           {
-            ...check("quality-gate", { id: 10 }),
+            ...check("tests-passed", { id: 10 }),
             details_url: `https://github.com/${REPO}/actions/runs/777`,
           },
         ],

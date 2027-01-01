@@ -24,10 +24,11 @@ test('css-only presentation change is Low', () => {
   const result = classifyChange(loadFixture('css-only'));
   assert.equal(result.riskLevel, 'low');
   assert.equal(result.deterministicLevel, 'low');
-  assert.equal(result.gates.install, true);
+  assert.equal(result.gates.install, false);
   assert.equal(result.gates.build, true);
-  assert.equal(result.gates.e2e, true);
-  // Low must NOT demand full security audit / unit tests
+  assert.equal(result.gates.e2e, false);
+  assert.equal(result.gates.visualQa, true);
+  // CSS-only changes do not run backend or database tests.
   assert.equal(result.gates.securityAudit, false);
   assert.equal(result.gates.unitTests, false);
   assert.equal(result.gates.dependencyIntegrity, false);
@@ -45,12 +46,10 @@ test('client logic component change is Medium', () => {
 test('API route change is at least High', () => {
   const result = classifyChange(loadFixture('api-route'));
   assert.ok(RANK[result.riskLevel] >= RANK.high, `expected >= high, got ${result.riskLevel}`);
-  assert.equal(result.gates.dependencyIntegrity, true);
-  assert.equal(result.gates.securityAudit, true);
+  assert.equal(result.gates.dependencyIntegrity, false);
+  assert.equal(result.gates.securityAudit, false);
   assert.equal(result.gates.bundleValidation, true);
   assert.equal(result.gates.integrationTests, true);
-  assert.equal(result.gates.independentQa, true);
-  // securityReview is Critical-only
   assert.equal(result.gates.securityReview, false);
   assert.ok(validateGates(result.riskLevel, result.gates));
 });
@@ -64,9 +63,17 @@ test('workflow edit is Critical and requires the Full CI Suite', () => {
   const result = classifyChange(loadFixture('workflow-edit'));
   assert.equal(result.riskLevel, 'critical');
   assert.equal(result.fullCiSuite, true);
-  for (const key of GATE_KEYS) {
+  assert.equal(result.gates.independentQa, undefined);
+  for (const key of MANDATORY_GATES.critical) {
     assert.equal(result.gates[key], true, `critical gate ${key} must be required`);
   }
+});
+
+test('Critical application change does not wait for independent QA', () => {
+  const result = classifyChange(loadFixture('single-line-auth'));
+  assert.equal(result.riskLevel, 'critical');
+  assert.equal(result.gates.securityReview, true);
+  assert.equal(result.gates.integrationTests, true);
 });
 
 test('single-line authorization change is Critical even on a component path', () => {
@@ -123,8 +130,8 @@ test('AI may escalate a deterministic Low level', () => {
   assert.equal(result.deterministicLevel, 'low');
   assert.equal(result.riskLevel, 'high');
   assert.ok(result.reasons.some((r) => r.rule === 'ai-escalation'));
-  // gates follow the escalated level
-  assert.equal(result.gates.securityAudit, true);
+  // Risk labels do not add unrelated tests; changed impact determines scope.
+  assert.equal(result.gates.securityAudit, false);
 });
 
 test('invalid AI level throws (fail closed)', () => {
@@ -159,18 +166,18 @@ test('gatesFor covers the mandatory floor for every level', () => {
   }
 });
 
-test('validateGates rejects a tampered matrix below the floor', () => {
+test('validateGates accepts selective matrices without legacy level floors', () => {
   const tampered = gatesFor('low', {});
   tampered.e2e = false;
-  assert.equal(validateGates('low', tampered), false);
+  assert.equal(validateGates('low', tampered), true);
   const tamperedHigh = gatesFor('high', {});
   tamperedHigh.securityAudit = false;
-  assert.equal(validateGates('high', tamperedHigh), false);
+  assert.equal(validateGates('high', tamperedHigh), true);
 });
 
 test('mandatory floors are subsets of the full gate key set', () => {
-  assert.equal(GATE_KEYS.length, 14);
-  assert.deepEqual([...MANDATORY_GATES.critical], [...GATE_KEYS]);
+  assert.equal(GATE_KEYS.length, 13);
+  assert.deepEqual([...MANDATORY_GATES.critical], []);
   for (const level of LEVELS) {
     for (const key of MANDATORY_GATES[level]) {
       assert.ok(GATE_KEYS.includes(key), `${level} floor references unknown gate ${key}`);

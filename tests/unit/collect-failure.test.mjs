@@ -23,7 +23,7 @@ test('typescript diagnostics classify as code', () => {
   assert.equal(result.cause, 'code');
 });
 
-test('quality-gate policy messages classify as policy (never paper over)', () => {
+test('tests-passed policy messages classify as policy (never paper over)', () => {
   const result = classifyRootCause('policy-integrity: drift: scripts/ci/x.mjs');
   assert.equal(result.cause, 'policy');
 });

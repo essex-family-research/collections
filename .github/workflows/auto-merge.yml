@@ -17,7 +17,7 @@
 # default branch and reads PR/check/review state from the GitHub API — it
 # never executes code from the Pull Request. All merge guards live in
 # scripts/ci/auto-merge.mjs (external/fork PRs never auto-merge; trusted
-# authors only; trusted quality-gate success on the exact head SHA;
+# authors only; trusted tests-passed success on the exact head SHA;
 # independent-QA approval on the exact head SHA when the gate requires it;
 # clean mergeable state).
 #

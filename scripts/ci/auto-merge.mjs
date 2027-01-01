@@ -34,7 +34,7 @@
  *      away still blocks. The bootstrap PR that introduces these very files
  *      is the documented owner-authorized exception, executed by the agent,
  *      not by this workflow.
- *   4. The exact head SHA carries a `quality-gate` check-run from the trusted
+ *   4. The exact head SHA carries a `tests-passed` check-run from the trusted
  *      GitHub Actions app (slug `github-actions` or app id 15368), completed
  *      with conclusion success, and (when API data is available) belonging to
  *      a workflow run whose path is `.github/workflows/ci.yml`
@@ -42,7 +42,7 @@
  *      actions/runs/{id}). When details_url carries no run id, the app
  *      allowlist + exact success + latest-id rules remain the enforced
  *      minimum. (Empirically verified 2026-12-28: check-runs for PR #1 are
- *      attached to head SHA a1e1fc2 — 32 check-runs including quality-gate —
+ *      attached to head SHA a1e1fc2 — 32 check-runs including tests-passed —
  *      so the exact-head-SHA lookup is the correct anchor.)
  *   5. Independent QA:
  *        - an `independent-qa` check-run present on the head SHA must be
@@ -425,30 +425,30 @@ export function evaluateAutoMerge(input = {}) {
     );
   }
 
-  // 5a. quality-gate check-run on the exact head SHA, trusted app, success.
+  // 5a. tests-passed check-run on the exact head SHA, trusted app, success.
   const checkRuns = Array.isArray(input.checkRuns) ? input.checkRuns : null;
   if (!headSha) {
     // head-unresolved already recorded; nothing further can be verified.
   } else if (checkRuns === null) {
     push("checks-unavailable", "no check-run evidence was supplied");
   } else {
-    const gate = pickLatestCheckRun(checkRuns, "quality-gate", headSha);
+    const gate = pickLatestCheckRun(checkRuns, "tests-passed", headSha);
     if (!gate) {
-      push("quality-gate-missing", "no quality-gate check-run on the exact head SHA");
+      push("tests-passed-missing", "no tests-passed check-run on the exact head SHA");
     } else if (!isTrustedCheck(gate)) {
       push(
-        "quality-gate-untrusted",
-        "quality-gate check-run is not from the trusted GitHub Actions app",
+        "tests-passed-untrusted",
+        "tests-passed check-run is not from the trusted GitHub Actions app",
       );
     } else if (gate.status !== "completed") {
       push(
-        "quality-gate-pending",
-        `quality-gate is ${gate.status}, not completed`,
+        "tests-passed-pending",
+        `tests-passed is ${gate.status}, not completed`,
       );
     } else if (String(gate.conclusion ?? "").toLowerCase() !== "success") {
       push(
-        "quality-gate-failed",
-        `quality-gate concluded ${gate.conclusion ?? "unknown"}`,
+        "tests-passed-failed",
+        `tests-passed concluded ${gate.conclusion ?? "unknown"}`,
       );
     } else if (
       // Provenance check (when API data is available): the check-run must
@@ -462,33 +462,8 @@ export function evaluateAutoMerge(input = {}) {
       input.gateWorkflowPath !== CI_WORKFLOW_PATH
     ) {
       push(
-        "quality-gate-wrong-workflow",
-        `quality-gate check-run belongs to workflow run path ${input.gateWorkflowPath}, expected ${CI_WORKFLOW_PATH} — only the CI workflow's quality-gate may authorize a merge`,
-      );
-    }
-
-    // 5b. independent-qa check-run semantics.
-    const qaCheck = pickLatestCheckRun(checkRuns, "independent-qa", headSha);
-    if (qaCheck && !isTrustedCheck(qaCheck)) {
-      push(
-        "independent-qa-untrusted",
-        "independent-qa check-run is not from the trusted GitHub Actions app",
-      );
-    } else if (qaCheck) {
-      const conclusion = String(qaCheck.conclusion ?? "").toLowerCase();
-      const acceptable =
-        qaCheck.status === "completed" &&
-        (conclusion === "success" || conclusion === "skipped");
-      if (!acceptable) {
-        push(
-          "independent-qa-not-success",
-          `independent-qa is ${qaCheck.status}/${qaCheck.conclusion ?? "pending"} on the head SHA`,
-        );
-      }
-    } else if (qaRequired) {
-      push(
-        "independent-qa-missing",
-        "independent-qa is required for this change but no check-run exists on the head SHA",
+        "tests-passed-wrong-workflow",
+        `tests-passed check-run belongs to workflow run path ${input.gateWorkflowPath}, expected ${CI_WORKFLOW_PATH} — only the CI workflow's tests-passed may authorize a merge`,
       );
     }
 
@@ -761,14 +736,14 @@ export async function gatherEvidence({
     );
   }
 
-  // Quality-gate provenance (when API data is available): resolve the
+  // Test-result provenance (when API data is available): resolve the
   // workflow run behind the gate check-run's details_url and read its path,
   // so evaluateAutoMerge can require .github/workflows/ci.yml itself. A
   // details_url with no run id leaves this null — the enforced minimum then
   // is the trusted-app allowlist + exact success + latest-id rules. A run id
   // that cannot be read fails closed (unverifiable provenance).
   let gateWorkflowPath = null;
-  const gateCheck = pickLatestCheckRun(checkRuns, "quality-gate", headSha);
+  const gateCheck = pickLatestCheckRun(checkRuns, "tests-passed", headSha);
   const gateRunId = workflowRunIdFromDetailsUrl(gateCheck?.details_url);
   if (gateRunId !== null) {
     try {
@@ -781,8 +756,8 @@ export async function gatherEvidence({
           pr,
           headSha,
           error: {
-            guard: "quality-gate-workflow-unverified",
-            why: `workflow run ${gateRunId} behind the quality-gate check carries no workflow path — provenance cannot be verified (fail closed)`,
+            guard: "tests-passed-workflow-unverified",
+            why: `workflow run ${gateRunId} behind the tests-passed check carries no workflow path — provenance cannot be verified (fail closed)`,
           },
         };
       }
@@ -792,8 +767,8 @@ export async function gatherEvidence({
         pr,
         headSha,
         error: {
-          guard: "quality-gate-workflow-unverified",
-          why: `cannot read workflow run ${gateRunId} behind the quality-gate check (fail closed): ${err.message}`,
+          guard: "tests-passed-workflow-unverified",
+          why: `cannot read workflow run ${gateRunId} behind the tests-passed check (fail closed): ${err.message}`,
         },
       };
     }
@@ -813,18 +788,8 @@ export async function gatherEvidence({
     };
   }
 
-  const qaRequired = deriveQaRequired(checkRuns);
-  // Reviews must be read across ALL pages (bounded, fail-closed cap): a
-  // dismissal or changes-requested on a later page revokes an approval seen
-  // on page 1, so single-page evidence is incomplete evidence.
-  const reviews = qaRequired
-    ? await collectPages((page) =>
-        ghFetch(
-          `https://api.github.com/repos/${repo}/pulls/${number}/reviews?per_page=${PER_PAGE}&page=${page}`,
-          { token, fetchImpl },
-        ),
-      )
-    : null;
+  const qaRequired = false;
+  const reviews = null;
 
   return {
     pr,

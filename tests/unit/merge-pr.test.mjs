@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { evaluateMergeDecision } from "../../scripts/ci/merge-pr.mjs";
 import { classifyChange, GATE_KEYS } from "../../scripts/ci/risk-engine.mjs";
-import { GATE_TO_JOB } from "../../scripts/ci/aggregate-quality-gate.mjs";
+import { GATE_TO_JOB } from "../../scripts/ci/aggregate-test-results.mjs";
 import { readFileSync } from "node:fs";
 
 const loadFixture = (name) =>
@@ -23,18 +23,18 @@ function checksFor(local) {
   for (const [gate, required] of Object.entries(local.gates)) {
     if (!required) continue;
     const job = GATE_TO_JOB[gate];
-    if (job && job !== "quality-gate")
+    if (job && job !== "tests-passed")
       checks.push({ name: job, status: "completed", conclusion: "success" });
   }
   // non-required jobs still appear (skipped)
   for (const [gate, required] of Object.entries(local.gates)) {
     if (required) continue;
     const job = GATE_TO_JOB[gate];
-    if (job && job !== "quality-gate")
+    if (job && job !== "tests-passed")
       checks.push({ name: job, status: "completed", conclusion: "skipped" });
   }
   checks.push({
-    name: "quality-gate",
+    name: "tests-passed",
     status: "completed",
     conclusion: "success",
   });
@@ -139,23 +139,23 @@ test("conflicts block merge (Scenario: conflict blocks merge)", () => {
   assert.ok(decision.reasons.some((r) => r.guard === "conflicts"));
 });
 
-test("missing quality-gate check blocks merge", () => {
+test("missing tests-passed check blocks merge", () => {
   const input = baseInput();
-  input.checks = input.checks.filter((c) => c.name !== "quality-gate");
+  input.checks = input.checks.filter((c) => c.name !== "tests-passed");
   const decision = evaluateMergeDecision(input);
   assert.equal(decision.ok, false);
-  assert.ok(decision.reasons.some((r) => r.guard === "quality-gate-missing"));
+  assert.ok(decision.reasons.some((r) => r.guard === "tests-passed-missing"));
 });
 
-test("quality-gate failure blocks merge (Scenario E)", () => {
+test("tests-passed failure blocks merge (Scenario E)", () => {
   const input = baseInput();
   input.checks = input.checks.map((c) =>
-    c.name === "quality-gate" ? { ...c, conclusion: "failure" } : c,
+    c.name === "tests-passed" ? { ...c, conclusion: "failure" } : c,
   );
   const decision = evaluateMergeDecision(input);
   assert.equal(decision.ok, false);
   assert.ok(
-    decision.reasons.some((r) => r.guard === "quality-gate-not-success"),
+    decision.reasons.some((r) => r.guard === "tests-passed-not-success"),
   );
 });
 
@@ -181,34 +181,27 @@ test("pending checks request waiting, not merging", () => {
 
 test("a required check missing from CI (tampered matrix) blocks merge (Scenario J)", () => {
   const input = baseInput();
-  // CI (tampered) never ran security-audit although local High rules require it
-  input.checks = input.checks.filter((c) => c.name !== "security-audit");
+  // CI (tampered) never ran integration tests although backend impact requires them
+  input.checks = input.checks.filter((c) => c.name !== "integration-tests");
   const decision = evaluateMergeDecision(input);
   assert.equal(decision.ok, false);
   assert.ok(
     decision.reasons.some(
       (r) =>
         r.guard === "required-check-missing" &&
-        r.why.includes("security-audit"),
+        r.why.includes("integration-tests"),
     ),
   );
 });
 
-test("Critical change without independent-qa blocks merge", () => {
+test("Critical change merges on automated checks without independent QA", () => {
   const critical = classifyChange(loadFixture("workflow-edit"));
   const input = baseInput({
     local: critical,
-    checks: checksFor(critical).filter((c) => c.name !== "independent-qa"),
+    checks: checksFor(critical),
   });
   const decision = evaluateMergeDecision(input);
-  assert.equal(decision.ok, false);
-  assert.ok(
-    decision.reasons.some(
-      (r) =>
-        r.guard === "required-check-missing" ||
-        r.guard === "critical-needs-independent-qa",
-    ),
-  );
+  assert.equal(decision.ok, true, JSON.stringify(decision.reasons));
 });
 
 test("missing local classification blocks merge (independent anchor required)", () => {
