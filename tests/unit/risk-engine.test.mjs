@@ -59,14 +59,61 @@ test('dependency change (package.json) is at least High', () => {
   assert.ok(RANK[result.riskLevel] >= RANK.high);
 });
 
-test('workflow edit is Critical and requires the Full CI Suite', () => {
+test('workflow edit is Critical and requires policy checks without unrelated database tests', () => {
   const result = classifyChange(loadFixture('workflow-edit'));
   assert.equal(result.riskLevel, 'critical');
-  assert.equal(result.fullCiSuite, true);
+  assert.equal(result.fullCiSuite, false);
   assert.equal(result.gates.independentQa, undefined);
+  assert.equal(result.gates.securityReview, true);
+  assert.equal(result.gates.integrationTests, false);
+  assert.equal(result.gates.install, true);
+  assert.equal(result.gates.unitTests, true);
+  assert.equal(result.gates.build, false);
   for (const key of MANDATORY_GATES.critical) {
     assert.equal(result.gates[key], true, `critical gate ${key} must be required`);
   }
+});
+
+test('Critical frontend impact does not select database integration or full E2E', () => {
+  const result = classifyChange({
+    files: [{
+      path: 'src/components/Menubar.astro',
+      status: 'M',
+      added: ['// policy-manifest mention must not turn a frontend edit into DB impact'],
+      removed: ['<nav>'],
+    }],
+  });
+  assert.equal(result.riskLevel, 'critical');
+  assert.equal(result.gates.integrationTests, false);
+  assert.equal(result.fullCiSuite, false);
+  assert.equal(result.scopes.e2e, 'targeted');
+  assert.equal(result.gates.unitTests, true);
+  assert.equal(result.gates.typecheck, true);
+});
+
+test('dependency changes select tests, audit and build without database integration', () => {
+  const result = classifyChange(loadFixture('dependency-change'));
+  assert.equal(result.gates.unitTests, true);
+  assert.equal(result.gates.securityAudit, true);
+  assert.equal(result.gates.build, true);
+  assert.equal(result.gates.integrationTests, false);
+});
+
+test('pinned design-system manifests are known frontend impact, not unknown database scope', () => {
+  const result = classifyChange({
+    files: [
+      { path: 'design-system.lock.json', status: 'M', added: ['"version": "1.0.0"'] },
+      { path: 'scripts/check-design-system.mjs', status: 'M', added: ['export const version = "1.0.0";'] },
+      { path: 'src/generated/design-system/manifest.json', status: 'M', added: ['{"version":"1.0.0"}'] },
+      { path: 'src/generated/design-system/menubar.mjs', status: 'M', added: ['// retain the host-provided session display state'] },
+      { path: 'src/generated/design-system/menubar.css', status: 'M', added: ['.menu { display: flex; }'] },
+    ],
+  });
+  assert.equal(result.fullCiSuite, false);
+  assert.equal(result.gates.integrationTests, false);
+  assert.equal(result.gates.unitTests, true);
+  assert.equal(result.gates.build, true);
+  assert.equal(result.gates.visualQa, true);
 });
 
 test('Critical application change does not wait for independent QA', () => {
@@ -185,12 +232,13 @@ test('mandatory floors are subsets of the full gate key set', () => {
   }
 });
 
-test('UI-only change selects targeted @home E2E, High runs the full suite', () => {
+test('UI-only and backend changes use targeted E2E scopes even at High risk', () => {
   const uiOnly = classifyChange(loadFixture('css-only'));
   assert.equal(uiOnly.scopes.e2eGrep, '@home');
-  const high = classifyChange(loadFixture('api-route'));
-  assert.equal(high.scopes.e2e, 'full');
-  assert.equal(high.scopes.e2eGrep, null);
+  const backend = classifyChange(loadFixture('api-route'));
+  assert.equal(backend.riskLevel, 'high');
+  assert.equal(backend.scopes.e2e, 'targeted');
+  assert.equal(backend.scopes.e2eGrep, '@health');
 });
 
 test('mixed UI + API change runs all E2E rather than a subset', () => {
@@ -200,7 +248,7 @@ test('mixed UI + API change runs all E2E rather than a subset', () => {
       { path: 'src/pages/api/health.ts', status: 'M', added: ['  const x = 1;'], removed: [] },
     ],
   });
-  // api path makes it High -> full scope
+  // Mixed frontend and API impact needs the complete E2E suite.
   assert.equal(result.scopes.e2e, 'full');
   assert.equal(result.scopes.e2eGrep, null);
 });

@@ -142,6 +142,16 @@ export const PATH_RULES = Object.freeze([
   },
   {
     level: "high",
+    id: "design-system-pin",
+    test: (p) => p === "design-system.lock.json" || p === "scripts/check-design-system.mjs",
+  },
+  {
+    level: "medium",
+    id: "generated-design-system",
+    test: (p) => p.startsWith("src/generated/design-system/"),
+  },
+  {
+    level: "high",
     id: "tooling-config",
     test: (p) =>
       /^playwright\.config\./.test(p) ||
@@ -390,12 +400,16 @@ export function gatesFor(level, flags = {}) {
   const gates = Object.fromEntries(GATE_KEYS.map((k) => [k, false]));
   const impact = flags.impact ?? {};
   const known = flags.impactKnown === true;
-  const full = lv === "critical" || !known;
-  gates.install = full || impact.frontend || impact.backend || impact.dependencies;
+  // Risk severity does not imply that every subsystem is affected. Run the
+  // full suite only when change impact is unknown or explicitly forced; a
+  // Critical UI/policy/dependency change still gets the checks relevant to
+  // its impact without silently pulling in unrelated database tests.
+  const full = flags.fullCiSuite === true || !known;
+  gates.install = full || impact.frontend || impact.backend || impact.dependencies || flags.deliveryPolicyTouched;
   gates.dependencyIntegrity = full || impact.dependencies;
   gates.securityAudit = full || impact.dependencies || impact.security;
   gates.typecheck = full || impact.frontend || impact.backend;
-  gates.unitTests = full || impact.frontend || impact.backend || impact.database;
+  gates.unitTests = full || impact.frontend || impact.backend || impact.database || impact.dependencies || flags.deliveryPolicyTouched;
   gates.openspecValidation = openspecTouched;
   gates.build = full || impact.frontend || impact.backend || impact.styles || impact.dependencies;
   gates.bundleValidation = full || impact.backend || impact.dependencies;
@@ -501,20 +515,19 @@ export function classifyChange(input = {}) {
   const impact = {
     docs: files.every((f) => /^docs\//.test(String(f.path ?? "")) || /\.(md|mdx|txt)$/.test(String(f.path ?? ""))),
     styles: presentationOnly || files.some((f) => /\.(css|scss|sass|less)$/.test(String(f.path ?? ""))),
-    components: files.some((f) => /^(src\/components|src\/layouts|src\/scripts)\//.test(String(f.path ?? ""))),
+    components: files.some((f) => /^(src\/components|src\/layouts|src\/scripts|src\/generated\/design-system)\//.test(String(f.path ?? ""))),
     frontend: !presentationOnly && files.some((f) => /^src\//.test(String(f.path ?? "")) && !/^src\/(pages\/api|middleware\.|lib\/|auth\/|db\/|styles\/)/.test(String(f.path ?? "")) && !/\.(css|scss|sass|less)$/.test(String(f.path ?? ""))),
     backend: files.some((f) => /^src\/(pages\/api|middleware\.|lib\/|auth\/|db\/)/.test(String(f.path ?? ""))),
     database: files.some((f) => /\.sql$|(^|\/)migrations?\//.test(String(f.path ?? ""))),
     dependencies: files.some((f) => ["package.json", "package-lock.json"].includes(String(f.path ?? ""))),
     security: files.some((f) => /(^|\/)(auth|middleware|security)(\/|\.)/.test(String(f.path ?? "")) ||
-      (String(f.path ?? "").startsWith("src/") && [...(Array.isArray(f.added) ? f.added : []), ...(Array.isArray(f.removed) ? f.removed : [])]
+      (String(f.path ?? "").startsWith("src/") && !String(f.path ?? "").startsWith("src/generated/design-system/") && [...(Array.isArray(f.added) ? f.added : []), ...(Array.isArray(f.removed) ? f.removed : [])]
         .some((line) => /authorization|isAuthorized|canAccess|canDownload|hasPermission|requirePermission|verifyToken|requireRole|access.?control|session/i.test(String(line))))),
   };
   const impactKnown = files.length > 0 && files.every((f) => PATH_RULES.some((r) => r.test(String(f.path ?? ""))));
   const gates = gatesFor(riskLevel, { uiTouched, openspecTouched, deliveryPolicyTouched, impact, impactKnown });
-  const rank = RANK[riskLevel];
-  const e2eScope = rank <= RANK.medium ? "targeted" : "full";
-  const unitScope = rank <= RANK.medium ? "targeted" : "full";
+  const e2eScope = !impactKnown || (impact.frontend && impact.backend) ? "full" : "targeted";
+  const unitScope = impactKnown ? "targeted" : "full";
 
   // Targeted E2E grep: UI-only -> @home, API-only -> @health, docs/other ->
   // @smoke, mixed UI+API or High/Critical -> full suite (null grep).
@@ -539,6 +552,6 @@ export function classifyChange(input = {}) {
     flags: { uiTouched, openspecTouched, touchesApi, touchesUi, deliveryPolicyTouched },
     scopes: { e2e: e2eScope, unit: unitScope, e2eGrep },
     gates,
-    fullCiSuite: riskLevel === "critical",
+    fullCiSuite: !impactKnown,
   };
 }
