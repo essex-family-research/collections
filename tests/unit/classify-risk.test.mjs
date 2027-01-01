@@ -296,8 +296,11 @@ test('CLI writes GitHub Actions outputs with per-gate booleans', () => {
     const output = readFileSync(outFile, 'utf8');
     assert.match(output, /risk_level=critical/);
     assert.match(output, /gate_install=true/);
+    assert.match(output, /gate_unitTests=true/);
+    assert.match(output, /gate_build=false/);
     assert.match(output, /gate_securityReview=true/);
-    assert.match(output, /gate_rollbackReadiness=true/);
+    assert.match(output, /gate_rollbackReadiness=false/);
+    assert.match(output, /gate_integrationTests=false/);
     const matrix = JSON.parse(/^matrix=(.+)$/m.exec(output)[1]);
     assert.ok(Array.isArray(matrix.diffFiles));
     assert.ok(matrix.diffFiles.length > 0);

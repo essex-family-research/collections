@@ -22,6 +22,6 @@ npm run test:e2e
 npm run openspec:validate
 ```
 
-The CI classifier selects E2E tags from the actual diff. Low/Medium UI changes use targeted tags; API, authentication, High, and Critical changes use the full suite. The build artifact is reused by E2E and bundle validation, so CI does not build the same commit twice unnecessarily.
+The CI classifier selects E2E tags from the actual diff. UI-only and API-only changes use targeted tags; mixed frontend/backend impact and unknown impact use the full relevant suite. Risk severity alone does not select unrelated database or full E2E tests. The build artifact is reused by E2E and bundle validation, so CI does not build the same commit twice unnecessarily.
 
 A gate is reported as passed only when it actually ran and succeeded. Missing browsers, unavailable Cloudflare credentials, and unavailable production infrastructure are blockers, not passes.
