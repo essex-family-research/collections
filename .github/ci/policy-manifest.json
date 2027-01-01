@@ -1,7 +1,7 @@
 {
   "schema": "essex-collections.policy.v1",
   "files": {
-    ".github/workflows/ci.yml": "93297dbd784a0b44040dcd7c5c1956b85ba9fa28d4602bc00614ec4f4ac81f92",
+    ".github/workflows/ci.yml": "64d2288dcc49543e8227b39fdeff1a4ed6bac895467801e8acff44a64c278dec",
     ".github/workflows/native-auto-merge-enrollment.yml": "54513ed316d4afd6d415c73446198cf4165d3203a50f2cd28cafa1d76d700464",
     ".github/workflows/nightly.yml": "f601444eea004fb2680788591d3210438baa6e1ad53e38704473e0507461bd94",
     ".github/workflows/production-verify.yml": "7438e4b2a54ca131d5ce9baeb416e7ee041821d089867598ec26b866a9ee1655",
