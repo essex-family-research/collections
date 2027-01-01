@@ -105,6 +105,7 @@ test('pinned design-system manifests are known frontend impact, not unknown data
       { path: 'design-system.lock.json', status: 'M', added: ['"version": "1.0.0"'] },
       { path: 'scripts/check-design-system.mjs', status: 'M', added: ['export const version = "1.0.0";'] },
       { path: 'src/generated/design-system/manifest.json', status: 'M', added: ['{"version":"1.0.0"}'] },
+      { path: 'src/generated/design-system/menubar.mjs', status: 'M', added: ['// retain the host-provided session display state'] },
       { path: 'src/generated/design-system/menubar.css', status: 'M', added: ['.menu { display: flex; }'] },
     ],
   });
