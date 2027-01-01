@@ -116,6 +116,21 @@ test('pinned design-system manifests are known frontend impact, not unknown data
   assert.equal(result.gates.visualQa, true);
 });
 
+test('a frontend Session label does not imply authentication or database impact', () => {
+  const result = classifyChange({
+    files: [{
+      path: 'src/components/Menubar.astro',
+      status: 'M',
+      added: ['<p class="kicker">Session</p>'],
+      removed: ['<p class="kicker">Account</p>'],
+    }],
+  });
+  assert.equal(result.gates.integrationTests, false);
+  assert.equal(result.gates.securityReview, false);
+  assert.equal(result.gates.visualQa, true);
+  assert.equal(result.gates.e2e, true);
+});
+
 test('Critical application change does not wait for independent QA', () => {
   const result = classifyChange(loadFixture('single-line-auth'));
   assert.equal(result.riskLevel, 'critical');
