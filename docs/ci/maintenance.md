@@ -7,6 +7,10 @@ The weekly maintenance checklist is:
 - run `npm audit --audit-level=high`;
 - review dependency advisories and deprecated packages;
 - verify the SVGO-related overrides remain necessary and compatible;
+- verify the `ws` override stays at `8.23.4` or newer while
+  `@cloudflare/vite-plugin` / `miniflare` still pin an affected version
+  (removes four high-severity DoS advisories; remove the override once the
+  upstream packages require a fixed `ws`);
 - inspect Sharp/WASM optional dependency warnings without deleting packages manually;
 - review build time and bundle size;
 - validate Astro, Cloudflare adapter, and `cf` compatibility;
