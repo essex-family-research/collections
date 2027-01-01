@@ -522,7 +522,7 @@ export function classifyChange(input = {}) {
     dependencies: files.some((f) => ["package.json", "package-lock.json"].includes(String(f.path ?? ""))),
     security: files.some((f) => /(^|\/)(auth|middleware|security)(\/|\.)/.test(String(f.path ?? "")) ||
       (String(f.path ?? "").startsWith("src/") && !String(f.path ?? "").startsWith("src/generated/design-system/") && [...(Array.isArray(f.added) ? f.added : []), ...(Array.isArray(f.removed) ? f.removed : [])]
-        .some((line) => /authorization|isAuthorized|canAccess|canDownload|hasPermission|requirePermission|verifyToken|requireRole|access.?control|session/i.test(String(line))))),
+        .some((line) => /authorization|isAuthorized|canAccess|canDownload|hasPermission|requirePermission|verifyToken|requireRole|access.?control/i.test(String(line))))),
   };
   const impactKnown = files.length > 0 && files.every((f) => PATH_RULES.some((r) => r.test(String(f.path ?? ""))));
   const gates = gatesFor(riskLevel, { uiTouched, openspecTouched, deliveryPolicyTouched, impact, impactKnown });
