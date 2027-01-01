@@ -50,7 +50,7 @@ test("squash merge is detected as available", () => {
 const VERIFIED_PROTECTION = {
   required_status_checks: {
     strict: true,
-    checks: [{ context: "quality-gate", app_id: 15368 }],
+    checks: [{ context: "tests-passed", app_id: 15368 }],
   },
   required_pull_request_reviews: { required_approving_review_count: 0 },
   enforce_admins: { enabled: true },
@@ -58,7 +58,7 @@ const VERIFIED_PROTECTION = {
   allow_deletions: { enabled: false },
 };
 
-test("hypothetical protected configuration with app-pinned required quality-gate is safe", () => {
+test("hypothetical protected configuration with app-pinned required tests-passed is safe", () => {
   const report = evaluateSettings({
     repo: {
       ...FREE_PLAN_INPUT.repo,
@@ -70,7 +70,7 @@ test("hypothetical protected configuration with app-pinned required quality-gate
     rulesets: { status: 200, body: [] },
   });
   assert.equal(report.safe, true, JSON.stringify(report.blockers));
-  assert.deepEqual(report.settings.requiredChecks.configured, ["quality-gate"]);
+  assert.deepEqual(report.settings.requiredChecks.configured, ["tests-passed"]);
 });
 
 test("status context without a trusted app or strict base cannot enable merge", () => {
@@ -86,7 +86,7 @@ test("status context without a trusted app or strict base cannot enable merge", 
         ...VERIFIED_PROTECTION,
         required_status_checks: {
           strict: false,
-          checks: [{ context: "quality-gate" }],
+          checks: [{ context: "tests-passed" }],
         },
       },
     },
@@ -98,7 +98,7 @@ test("status context without a trusted app or strict base cannot enable merge", 
   assert.ok(report.blockers.some((b) => b.id === "strict-up-to-date"));
 });
 
-test("protection present but quality-gate not required => blocker", () => {
+test("protection present but tests-passed not required => blocker", () => {
   const report = evaluateSettings({
     repo: {
       ...FREE_PLAN_INPUT.repo,
@@ -136,8 +136,8 @@ test("404 on a public repository means main is unprotected, not plan unavailabil
   );
 });
 
-test("desired policy documents quality-gate as the required check", () => {
-  assert.deepEqual(DESIRED_POLICY.requiredChecks, ["quality-gate"]);
+test("desired policy documents tests-passed as the required check", () => {
+  assert.deepEqual(DESIRED_POLICY.requiredChecks, ["tests-passed"]);
   assert.equal(DESIRED_POLICY.allowAutoMerge, true);
   assert.equal(DESIRED_POLICY.squashMerge, true);
 });

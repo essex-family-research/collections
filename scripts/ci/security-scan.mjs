@@ -9,7 +9,7 @@
  *
  * Usage:
  *   node scripts/ci/security-scan.mjs --base origin/main --head HEAD
- * Exit 0 = clean; exit 1 = findings (blocks merge via quality-gate).
+ * Exit 0 = clean; exit 1 = findings (blocks merge via tests-passed).
  */
 import { execFileSync } from 'node:child_process';
 import path from 'node:path';

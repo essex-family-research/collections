@@ -154,16 +154,16 @@ stderr, and reflected in a nonzero exit code — never a silent warning.
 - **WHEN** the merge succeeds but the production-verify dispatch call fails
 - **THEN** the merge remains in place, the output carries the alert, and the CLI exits 1
 
-### Requirement: quality-gate provenance verified when API data allows
-When the `quality-gate` check-run's `details_url` resolves a workflow-run id,
+### Requirement: tests-passed provenance verified when API data allows
+When the `tests-passed` check-run's `details_url` resolves a workflow-run id,
 the script SHALL fetch that run and require its path to be
 `.github/workflows/ci.yml`; a missing path or an unreadable run MUST fail
 closed. When no run id is resolvable from the check-run data, the enforced
 minimum remains the GitHub Actions app allowlist, exact head-SHA success, and
 latest-check-run-wins.
 
-#### Scenario: quality-gate from another workflow blocks
-- **WHEN** the resolved workflow-run path of the quality-gate check is not `.github/workflows/ci.yml`
+#### Scenario: tests-passed from another workflow blocks
+- **WHEN** the resolved workflow-run path of the tests-passed check is not `.github/workflows/ci.yml`
 - **THEN** auto-merge skips with a wrong-workflow reason
 
 #### Scenario: Unreadable workflow run fails closed
@@ -174,13 +174,13 @@ latest-check-run-wins.
 Before merging, the auto-merge workflow SHALL re-verify from the GitHub API:
 PR open, non-draft, base `main`, head repository identical to the repository,
 author in a trusted-author allowlist (case-insensitive), the trusted GitHub
-Actions `quality-gate` check-run successful on that exact head SHA,
+Actions `tests-passed` check-run successful on that exact head SHA,
 `mergeable_state` of `clean`, and `mergeable` exactly `true`.
 Any other missing or unverifiable signal MUST fail closed (skip), and
 external/fork pull requests MUST NEVER be auto-merged.
 
 #### Scenario: Verified trusted PR merges automatically
-- **WHEN** a same-repository, non-draft PR from a trusted author targeting `main` has trusted `quality-gate` success on its exact head SHA, a clean mergeable state, and `mergeable` strictly `true`
+- **WHEN** a same-repository, non-draft PR from a trusted author targeting `main` has trusted `tests-passed` success on its exact head SHA, a clean mergeable state, and `mergeable` strictly `true`
 - **THEN** the auto-merge workflow squash-merges that exact SHA
 
 #### Scenario: External fork never auto-merges
@@ -188,7 +188,7 @@ external/fork pull requests MUST NEVER be auto-merged.
 - **THEN** auto-merge is skipped with an external-fork reason, regardless of checks or approvals
 
 #### Scenario: Red or pending gate blocks auto-merge
-- **WHEN** the `quality-gate` check-run on the exact head SHA is missing, untrusted, incomplete, or not successful
+- **WHEN** the `tests-passed` check-run on the exact head SHA is missing, untrusted, incomplete, or not successful
 - **THEN** auto-merge is skipped with the corresponding guard reason
 
 ### Requirement: Independent QA approval required at the exact SHA for auto-merge

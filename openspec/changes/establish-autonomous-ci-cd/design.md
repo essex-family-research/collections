@@ -37,7 +37,7 @@ See `proposal.md` for motivation. Audit findings that shape the design:
 **Goals:**
 
 - Deterministic, testable risk classification and adaptive gate selection.
-- One always-present, fail-closed `quality-gate` status per Pull Request.
+- One always-present, fail-closed `tests-passed` status per Pull Request.
 - Local quality gates and helper tooling that an agent can run end to end.
 - Automatic Production deployment through exactly one Cloudflare mechanism,
   with bounded post-deployment verification and guarded rollback.
@@ -116,7 +116,7 @@ Output).
 - Jobs: `classify`, `dependency-integrity`, `security-audit`, `typecheck`,
   `unit-tests`, `openspec-validation`, `build`, `cloudflare-bundle`,
   `e2e`, `integration-tests`, `security-review`, `independent-qa`, and
-  `quality-gate`.
+  `tests-passed`.
 - `classify` checks out full history (`fetch-depth: 0`), computes
   `merge-base(origin/<base>, HEAD)`, runs the classifier, uploads
   `risk.json` artifact, and exposes gate booleans as job outputs.
@@ -128,15 +128,15 @@ Output).
   of rebuilding, satisfying artifact reuse (no duplicate production build).
 - `e2e` starts `astro preview` (or Playwright `webServer`) against the built
   output and runs `tests/e2e` filtered by affected page/feature selectors.
-- `quality-gate` has `needs: [all]` and `if: always()`. It downloads the
+- `tests-passed` has `needs: [all]` and `if: always()`. It downloads the
   classification artifact, receives the `needs` result as JSON, and invokes
-  `scripts/ci/aggregate-quality-gate.mjs`. The script is a pure decision
+  `scripts/ci/aggregate-test-results.mjs`. The script is a pure decision
   function (unit-tested) that checks every required gate is `success` and every
   non-required gate is `skipped`/`success` as legitimate; any `failure`,
   `cancelled`, `timed_out`, missing output, or unexpected `skipped` fails.
 - Concurrency: `group: ci-${{ github.event.pull_request.number || github.ref }}`,
   `cancel-in-progress: true` for PRs. Each PR evaluation is tied to the head SHA;
-  the merge script requires the `quality-gate` check on the exact head SHA and an
+  the merge script requires the `tests-passed` check on the exact head SHA and an
   up-to-date base.
 - Security: no `pull_request_target`, no production credentials, minimal
   `permissions: contents: read`, actions pinned to immutable commit SHAs.
@@ -155,7 +155,7 @@ Output).
 
 **Hard limitation (updated with verified live state):** the repository is now
 public and a ruleset named `Protect Main Branch` is active on `main` (PR
-required, required check `quality-gate` from GitHub Actions, strict
+required, required check `tests-passed` from GitHub Actions, strict
 up-to-date, squash-only, linear history, no bypass list), so server-side
 enforcement of the required check exists. Native GitHub Auto-Merge remains
 disabled (`allow_auto_merge: false`) and can only be enabled by the owner;
@@ -244,7 +244,7 @@ independent QA.
   written atomically by `scripts/ci/task-ledger.mjs`, with the fields the spec
   requires and no secrets. It survives agent restarts and is the resume point.
 - `scripts/ci/merge-pr.mjs` performs gated merging: verifies PR open, base
-  `main`, exact head SHA, successful `quality-gate` and all required checks for
+  `main`, exact head SHA, successful `tests-passed` and all required checks for
   that SHA, `mergeStateStatus` clean/up-to-date (rejects stale base), no
   conflicts, classification present, and Critical-change independent QA evidence
   before calling `gh pr merge --squash --match-head-commit <sha>`. It uses
@@ -284,7 +284,7 @@ independent QA.
   fails closed, and the CLI paginates the PR files API up to 300 paths —
   over-limit or fetch failure blocks — collecting each file's
   `previous_filename` so renaming a policy file away still blocks), the
-  trusted GitHub Actions `quality-gate` check-run (app slug
+  trusted GitHub Actions `tests-passed` check-run (app slug
   `github-actions` or app id 15368) completed successfully on the exact head
   SHA, `mergeable_state=clean` with `mergeable` strictly `true` (`null`,
   `false`, or absent fail closed), and — when the
@@ -299,7 +299,7 @@ independent QA.
   pages** via the shared bounded `collectPages` helper (`scripts/ci/paginate.mjs`,
   fail-closed cap). Empirical verification (2026-12-28): PR #1's
   check-runs are attached to its exact head SHA `a1e1fc2` (32 check-runs
-  including `quality-gate`), confirming the exact-head-SHA lookup is the
+  including `tests-passed`), confirming the exact-head-SHA lookup is the
   correct anchor. Freshness: the CLI re-fetches the PR, check-runs, reviews,
   and files immediately before the merge call and re-runs the whole decision;
   a head moved since the `workflow_run` payload, a `mergeable` value other than
@@ -335,7 +335,7 @@ independent QA.
 - **Native Auto-Merge disabled (`allow_auto_merge: false`)** → Automatic merge
   depends on the default-branch `workflow_run` workflow instead of the platform
   toggle; mitigate with the fail-closed `auto-merge.mjs` guards, unit tests,
-  and the server-enforced `quality-gate` ruleset check. Enabling the native
+  and the server-enforced `tests-passed` ruleset check. Enabling the native
   toggle is an owner decision, not requested.
 - **No Cloudflare credentials or Production Worker verified** → Deployment,
   verification, and rollback cannot be activated or verified; mitigate by
