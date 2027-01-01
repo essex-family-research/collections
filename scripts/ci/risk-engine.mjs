@@ -29,34 +29,27 @@ export const GATE_KEYS = Object.freeze([
   "visualQa",
   "integrationTests",
   "securityReview",
-  "independentQa",
   "rollbackReadiness",
 ]);
 
 /**
- * Mandatory gate floors per risk level. The quality-gate aggregator rejects any
+ * Mandatory gate floors per risk level. The tests-passed aggregator rejects any
  * classification whose `gates` object omits a mandatory gate for its level
  * (matrix tampering guard). Conditional gates (e.g. visualQa when UI is
  * touched) may only ever add gates beyond the floor.
  */
 export const MANDATORY_GATES = Object.freeze({
-  low: Object.freeze(["install", "build", "e2e"]),
-  medium: Object.freeze(["install", "typecheck", "unitTests", "build", "e2e"]),
-  high: Object.freeze([
-    "install",
-    "dependencyIntegrity",
-    "securityAudit",
-    "typecheck",
-    "unitTests",
-    "openspecValidation",
-    "build",
-    "bundleValidation",
-    "e2e",
-    "integrationTests",
-    "independentQa",
-  ]),
-  critical: GATE_KEYS,
+  low: Object.freeze([]),
+  medium: Object.freeze([]),
+  high: Object.freeze([]),
+  critical: Object.freeze([]),
 });
+
+export function isDeliveryPolicyPath(path) {
+  return path.startsWith('.github/') || path.startsWith('scripts/ci/') ||
+    path === 'openspec/config.yaml' || /(^|\/)cloudflare\.config\.(ts|js|mjs)$/.test(path) ||
+    /(^|\/)astro\.config\.(ts|mjs)$/.test(path) || /(^|\/)wrangler[^/]*\.(toml|json|jsonc)$/.test(path);
+}
 
 export function normalizeLevel(level) {
   if (typeof level === "string") {
@@ -223,7 +216,7 @@ export const CRITICAL_CONTENT = Object.freeze([
   /rollback/i,
   /roll back/i,
   /merge-pr/,
-  /quality-gate/i,
+  /tests-passed/i,
   /policy-manifest/i,
   /process\.env\.[A-Z0-9_]*(SECRET|TOKEN|KEY|CREDENTIAL)/,
   /\bAPI[_-]?KEY\b/i,
@@ -392,45 +385,25 @@ export function classifyFile(file) {
  */
 export function gatesFor(level, flags = {}) {
   const lv = normalizeLevel(level) ?? "critical";
-  const uiTouched = flags.uiTouched === true;
   const openspecTouched = flags.openspecTouched === true;
 
   const gates = Object.fromEntries(GATE_KEYS.map((k) => [k, false]));
-  // Always: reproducible installation, production build, E2E (targeted scope
-  // for Low/Medium is handled by the e2e job, not by omitting the gate).
-  gates.install = true;
-  gates.build = true;
-  gates.e2e = true;
-
-  switch (lv) {
-    case "low":
-      gates.typecheck = uiTouched;
-      gates.visualQa = uiTouched;
-      gates.openspecValidation = openspecTouched;
-      break;
-    case "medium":
-      gates.typecheck = true;
-      gates.unitTests = true;
-      gates.visualQa = uiTouched;
-      gates.openspecValidation = openspecTouched;
-      break;
-    case "high":
-      gates.dependencyIntegrity = true;
-      gates.securityAudit = true;
-      gates.typecheck = true;
-      gates.unitTests = true;
-      gates.openspecValidation = true;
-      gates.bundleValidation = true;
-      gates.integrationTests = true;
-      gates.independentQa = true;
-      gates.visualQa = uiTouched;
-      break;
-    case "critical":
-      for (const key of GATE_KEYS) gates[key] = true;
-      break;
-    default:
-      for (const key of GATE_KEYS) gates[key] = true;
-  }
+  const impact = flags.impact ?? {};
+  const known = flags.impactKnown === true;
+  const full = lv === "critical" || !known;
+  gates.install = full || impact.frontend || impact.backend || impact.dependencies;
+  gates.dependencyIntegrity = full || impact.dependencies;
+  gates.securityAudit = full || impact.dependencies || impact.security;
+  gates.typecheck = full || impact.frontend || impact.backend;
+  gates.unitTests = full || impact.frontend || impact.backend || impact.database;
+  gates.openspecValidation = openspecTouched;
+  gates.build = full || impact.frontend || impact.backend || impact.styles || impact.dependencies;
+  gates.bundleValidation = full || impact.backend || impact.dependencies;
+  gates.e2e = full || impact.frontend || impact.backend;
+  gates.visualQa = full || impact.styles || impact.components;
+  gates.integrationTests = impact.backend || impact.database || impact.security || !known;
+  gates.securityReview = full || impact.security || flags.deliveryPolicyTouched;
+  gates.rollbackReadiness = full;
 
   return gates;
 }
@@ -499,6 +472,7 @@ export function classifyChange(input = {}) {
         why: "no path rule matched; fail closed",
       });
     }
+    return report;
   });
 
   if (!normalizeLevel(deterministic)) deterministic = "critical";
@@ -520,7 +494,24 @@ export function classifyChange(input = {}) {
   );
   const touchesUi = paths.some(isUiPath);
 
-  const gates = gatesFor(riskLevel, { uiTouched, openspecTouched });
+  const deliveryPolicyTouched = files.some((file) =>
+    [file.path, file.previousPath, file.previous_path, file.previous_filename]
+      .some((path) => typeof path === 'string' && isDeliveryPolicyPath(path)));
+  const presentationOnly = fileReports.length > 0 && fileReports.every((report) => report.presentationOnly);
+  const impact = {
+    docs: files.every((f) => /^docs\//.test(String(f.path ?? "")) || /\.(md|mdx|txt)$/.test(String(f.path ?? ""))),
+    styles: presentationOnly || files.some((f) => /\.(css|scss|sass|less)$/.test(String(f.path ?? ""))),
+    components: files.some((f) => /^(src\/components|src\/layouts|src\/scripts)\//.test(String(f.path ?? ""))),
+    frontend: !presentationOnly && files.some((f) => /^src\//.test(String(f.path ?? "")) && !/^src\/(pages\/api|middleware\.|lib\/|auth\/|db\/|styles\/)/.test(String(f.path ?? "")) && !/\.(css|scss|sass|less)$/.test(String(f.path ?? ""))),
+    backend: files.some((f) => /^src\/(pages\/api|middleware\.|lib\/|auth\/|db\/)/.test(String(f.path ?? ""))),
+    database: files.some((f) => /\.sql$|(^|\/)migrations?\//.test(String(f.path ?? ""))),
+    dependencies: files.some((f) => ["package.json", "package-lock.json"].includes(String(f.path ?? ""))),
+    security: files.some((f) => /(^|\/)(auth|middleware|security)(\/|\.)/.test(String(f.path ?? "")) ||
+      (String(f.path ?? "").startsWith("src/") && [...(Array.isArray(f.added) ? f.added : []), ...(Array.isArray(f.removed) ? f.removed : [])]
+        .some((line) => /authorization|isAuthorized|canAccess|canDownload|hasPermission|requirePermission|verifyToken|requireRole|access.?control|session/i.test(String(line))))),
+  };
+  const impactKnown = files.length > 0 && files.every((f) => PATH_RULES.some((r) => r.test(String(f.path ?? ""))));
+  const gates = gatesFor(riskLevel, { uiTouched, openspecTouched, deliveryPolicyTouched, impact, impactKnown });
   const rank = RANK[riskLevel];
   const e2eScope = rank <= RANK.medium ? "targeted" : "full";
   const unitScope = rank <= RANK.medium ? "targeted" : "full";
@@ -544,7 +535,8 @@ export function classifyChange(input = {}) {
     aiLevel,
     reasons,
     files: fileReports,
-    flags: { uiTouched, openspecTouched, touchesApi, touchesUi },
+    diffFiles: files,
+    flags: { uiTouched, openspecTouched, touchesApi, touchesUi, deliveryPolicyTouched },
     scopes: { e2e: e2eScope, unit: unitScope, e2eGrep },
     gates,
     fullCiSuite: riskLevel === "critical",

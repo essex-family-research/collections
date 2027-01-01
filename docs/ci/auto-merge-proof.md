@@ -11,7 +11,7 @@ on 2026-12-29 (first-hand re-verified while writing this document).
   52470110299) and DeepSeek independent QA PASS on exact head `c90434f` —
   the documented owner-authorized manual merge of the delivery-policy files.
 - **PR #2** red-CI proof: intentionally failing test, CI failure, merge attempt
-  rejected by the ruleset (required `quality-gate` failing). A fix push reran
+  rejected by the ruleset (required `tests-passed` failing). A fix push reran
   CI. PR #2 also proved GitHub blocks the App bot approving its own PR
   (HTTP 422 "Can not approve your own pull request"), which is why a distinct
   QA identity was needed before QA-required auto-merge could complete. PR #2
@@ -36,7 +36,7 @@ on 2026-12-29 (first-hand re-verified while writing this document).
   - Review-triggered CI run 52487901686 (`pull_request_review`, head
     `2a0854d`, triggered by the QA-bot approval) success.
   - Auto-merge run 52488202265 completed **without merging**: the ruleset still
-    required the then-stale `pull_request` `quality-gate`, so auto-merge
+    required the then-stale `pull_request` `tests-passed`, so auto-merge
     skipped (fail-closed, by design).
   - Close/reopen → `pull_request` CI run 52488336347 (head `2a0854d`) success →
     **Auto merge workflow run 52488678407 squash-merged PR #6 as
@@ -78,9 +78,9 @@ behavior: a fully green delivery-policy PR is still never auto-merged.
   repository.id` in the trigger-payload validation (fork runs are blocked
   before any API read), head repository == this repository in
   `evaluateAutoMerge`, `TRUSTED_AUTHORS`, delivery-policy files never
-  auto-merged, and the trusted `quality-gate` check-run on the exact head SHA.
+  auto-merged, and the trusted `tests-passed` check-run on the exact head SHA.
 - Ruleset **Protect Main Branch** is active on `main` (read-only API
-  inspection): pull requests required, required check `quality-gate`, strict
+  inspection): pull requests required, required check `tests-passed`, strict
   up-to-date requirement, squash-only/linear history, **no bypass actors**.
 - Preview/non-production branch builds are OFF — Michael-confirmed;
   corroborated by the absence of any Workers Builds check on PR head commits

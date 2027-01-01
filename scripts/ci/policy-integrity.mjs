@@ -5,14 +5,14 @@
  * `.github/ci/policy-manifest.json` records SHA-256 hashes of protected files:
  * every workflow under .github/workflows/, every script under scripts/ci/, and
  * openspec/config.yaml. The manifest itself is NOT self-hashed (impossible);
- * manifest changes surface as the `policy-update` state, which is only safe
- * because policy files always classify Critical and require independent QA.
+ * manifest changes surface as the `policy-update` state, which classifies
+ * Critical and requires owner authorization plus automated policy checks.
  *
  * States:
  *   match          working files identical to the base manifest (exit 0)
  *   bootstrap      base ref has no manifest yet (exit 0; first landing PR)
  *   policy-update   manifest changed vs base AND is self-consistent (exit 0;
- *                   flagged — such PRs are Critical and need independent QA)
+ *                   flagged — such PRs are Critical and need owner authorization)
  *   invalid        manifest missing, drift vs manifest, or an unlisted
  *                   protected file (exit 1 — tampering or forgot --update)
  *
@@ -123,7 +123,7 @@ export function evaluatePolicy({ baseManifest, workingManifest, currentHashes, d
     state: 'policy-update',
     errors,
     changed: changed.sort(),
-    note: 'policy files changed vs base — this change must classify Critical and pass independent QA',
+    note: 'policy files changed vs base — classify Critical, run automated policy/security checks, and require owner authorization',
   };
 }
 

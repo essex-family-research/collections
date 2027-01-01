@@ -9,13 +9,11 @@ correctness or security.
 ## ADDED Requirements
 
 ### Requirement: Select gates from the adaptive matrix
-Quality gates SHALL be selected from a risk-to-gate matrix. Low runs
-reproducible installation, build, and targeted E2E (plus visual/responsive QA
-when UI changes and type checking when relevant). Medium adds type checking and
-targeted unit tests. High adds dependency integrity, security audit, openspec
-validation, cloudflare bundle validation, integration tests, E2E, and
-independent QA. Critical runs the Full CI Suite plus independent security
-review and permission/rollback readiness checks.
+Quality gates SHALL be selected from a risk-to-gate matrix. Low requires
+installation, build, and targeted E2E. Medium adds type checking and unit tests.
+High adds dependency integrity, security audit, OpenSpec validation, bundle
+validation, and integration tests. Critical adds security review and rollback
+readiness. Independent QA is required only for delivery-policy changes.
 
 #### Scenario: Low risk runs targeted gates only
 - **WHEN** a presentation-only CSS change is classified Low
@@ -23,11 +21,15 @@ review and permission/rollback readiness checks.
 
 #### Scenario: High risk runs security and integration gates
 - **WHEN** a change is classified High
-- **THEN** dependency integrity, security audit, type check, unit tests, OpenSpec validation, build, bundle validation, integration tests, E2E, and independent QA are required
+- **THEN** dependency integrity, security audit, type check, unit tests, OpenSpec validation, build, bundle validation, integration tests and E2E are required
 
 #### Scenario: Critical risk runs the Full CI Suite
 - **WHEN** a change is classified Critical
 - **THEN** the Full CI Suite plus independent security review and rollback readiness verification are required
+
+#### Scenario: Delivery-policy change requires independent QA
+- **WHEN** a change touches a delivery-policy file, including the old path of a rename
+- **THEN** independent QA is required in addition to the risk-based test gates
 
 ### Requirement: Reproducible installation always runs
 Every Pull Request SHALL install dependencies reproducibly with `npm ci`

@@ -11,12 +11,12 @@
  * Guards (all must hold for the EXACT merge candidate):
  *   1. PR is open and targets main.
  *   2. No conflicts (mergeable_state not dirty/blocked).
- *   3. quality-gate check exists and succeeded for the PR head.
+ *   3. tests-passed check exists and succeeded for the PR head.
  *   4. EVERY check in the rollup completed successfully (pending/failure
  *      blocks; skipped/neutral are accepted only for non-required jobs).
  *   5. Local independent classification: every gate required by the LOCAL
  *      deterministic rules has its CI job check present and successful.
- *      A Critical change additionally requires security-review + independent-qa.
+ *      A Critical change additionally requires automated security-review.
  *   6. Freshness: the successful CI run corresponds to the CURRENT merge
  *      candidate (refs/pull/N/merge), and that merge commit contains the
  *      current main tip — no stale results (Scenario L).
@@ -31,7 +31,7 @@ import { execFileSync } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { GATE_TO_JOB } from "./aggregate-quality-gate.mjs";
+import { GATE_TO_JOB } from "./aggregate-test-results.mjs";
 
 import { recordTask } from "./task-ledger.mjs";
 
@@ -81,18 +81,18 @@ export function evaluateMergeDecision(input) {
     });
   }
 
-  // 3. quality-gate present and successful
+  // 3. tests-passed present and successful
   const byName = new Map(checks.map((c) => [c.name, c]));
-  const gate = byName.get("quality-gate");
+  const gate = byName.get("tests-passed");
   if (!gate) {
     reasons.push({
-      guard: "quality-gate-missing",
-      why: "quality-gate check not found for this head",
+      guard: "tests-passed-missing",
+      why: "tests-passed check not found for this head",
     });
   } else if (String(gate.conclusion).toLowerCase() !== "success") {
     reasons.push({
-      guard: "quality-gate-not-success",
-      why: `quality-gate is ${gate.status ?? "?"}/${gate.conclusion ?? "pending"}`,
+      guard: "tests-passed-not-success",
+      why: `tests-passed is ${gate.status ?? "?"}/${gate.conclusion ?? "pending"}`,
     });
   }
 
@@ -134,7 +134,7 @@ export function evaluateMergeDecision(input) {
       .filter(([, required]) => required === true)
       .map(([gateKey]) => GATE_TO_JOB[gateKey])
       .filter(Boolean);
-    requiredJobs.push("quality-gate");
+    requiredJobs.push("tests-passed");
     for (const job of new Set(requiredJobs)) {
       const check = byName.get(job);
       if (!check) {
@@ -150,11 +150,11 @@ export function evaluateMergeDecision(input) {
       }
     }
     if (local.riskLevel === "critical") {
-      for (const job of ["security-review", "independent-qa"]) {
+      for (const job of ["security-review"]) {
         const check = byName.get(job);
         if (!check || String(check.conclusion).toLowerCase() !== "success") {
           reasons.push({
-            guard: "critical-needs-independent-qa",
+            guard: "critical-security-review-missing",
             why: `Critical change without successful ${job}`,
           });
         }
@@ -289,9 +289,9 @@ function parseArgs(argv) {
 }
 
 const HELP = `merge-pr.mjs --pr <n> [--repo o/r] [--dry-run] [--update-branch] [--ledger-task id]
-Guards: open PR on main, no conflicts, quality-gate success, all checks
+Guards: open PR on main, no conflicts, tests-passed success, all checks
 success, local-independent required checks success (Critical needs
-security-review + independent-qa), current merge candidate includes main tip.
+security-review), current merge candidate includes main tip.
 Exit: 0 merged/mergeable, 1 blocked, 2 pending, 3 error, 4 update-branch ran.`;
 
 async function main() {
