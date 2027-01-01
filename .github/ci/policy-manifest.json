@@ -9,7 +9,7 @@
     "scripts/ci/aggregate-test-results.mjs": "864c7608e29f115fac21b43f564c588387ff9f0c1764c516a90ef4bf48ab3118",
     "scripts/ci/auto-merge.mjs": "e179a6d76f7ba00b0241f7428359d8ac054829c4040d7045ebf1ca731caca72b",
     "scripts/ci/check-github-settings.mjs": "92acfc4d675164110a1fd2db28f8d5f4bd7532b33153d58da3331f119a04ab02",
-    "scripts/ci/classify-risk.mjs": "2c29d6f65e3cfa79b768c14d2cc445a6b74424571328dcf21e4f109f60bb4d87",
+    "scripts/ci/classify-risk.mjs": "bdca869efed361202b8a1d908f210467043188924a5da918ff81ec4e8c85d033",
     "scripts/ci/collect-failure.mjs": "4987c497529dc359aa330e7be8b40c2886b310c421f78fdbe58cc13b60649b8e",
     "scripts/ci/configure-cloudflare-builds.mjs": "3c018632e9bf6184b6738722a66c8d07a7cc4a9bbb860df197c59ab1e33a77b6",
     "scripts/ci/independent-qa.mjs": "ee669e5994bd4b58533ad004671bf157aec1d557e3074f4d549925aeaa8ee71e",

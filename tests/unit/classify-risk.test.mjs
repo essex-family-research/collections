@@ -298,6 +298,9 @@ test('CLI writes GitHub Actions outputs with per-gate booleans', () => {
     assert.match(output, /gate_install=true/);
     assert.match(output, /gate_securityReview=true/);
     assert.match(output, /gate_rollbackReadiness=true/);
+    const matrix = JSON.parse(/^matrix=(.+)$/m.exec(output)[1]);
+    assert.ok(Array.isArray(matrix.diffFiles));
+    assert.ok(matrix.diffFiles.length > 0);
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }

@@ -214,6 +214,10 @@ function writeGithubOutputs(result) {
     deterministicLevel: result.deterministicLevel,
     gates: result.gates,
     scopes: result.scopes,
+    aiLevel: result.aiLevel,
+    diffFiles: result.diffFiles,
+    fullCiSuite: result.fullCiSuite,
+    allGatesForced: result.allGatesForced,
   });
   const lines = [
     `risk_level=${result.riskLevel}`,
