@@ -1,18 +1,18 @@
 # GitHub settings
 
-Latest read-only repository API inspection on 2027-01-01:
+Repository settings verified on 2027-01-01:
 
 - Repository visibility: public.
 - Default branch: `main`.
 - Squash merging: enabled.
 - Delete merged branches: enabled.
-- Native Auto-Merge: disabled (`allow_auto_merge: false`).
+- Native Auto-Merge: enabled (`allow_auto_merge: true`) and squash merge is supported.
 - Rulesets endpoint: empty list.
-- Branch protection: not verified; the connected GitHub API did not grant access to that endpoint.
+- `main` protection: strict required status check `CI / tests-passed` (GitHub Actions app); pull requests required; zero approval reviews; admin enforcement enabled; force pushes and branch deletion disabled.
 
-The required settings migration remains outstanding: enable Native Auto-Merge, require pull requests, require `CI / tests-passed`, remove legacy required checks without dropping protection, prevent direct and force pushes to `main`, and keep squash merging and branch cleanup enabled. Do not claim these controls are active until the settings are re-read successfully.
+GitHub Native Auto-Merge was verified on PRs #21, #20, #22, and #23. `CI / tests-passed` is the sole required status check. Merged branches are deleted automatically.
 
-Until the repository settings confirm Native Auto-Merge and the required check, `.github/workflows/auto-merge.yml` remains in place. It must reject fork PRs, drafts, conflicts, stale heads, and any head without successful `CI / tests-passed`. Remove the custom workflow only after native auto-merge behavior is verified on an eligible trusted PR.
+The legacy `.github/workflows/auto-merge.yml` and its custom scripts have not yet been retired. Native Auto-Merge is active and verified; keep the legacy workflow's fork, draft, conflict, stale-head, and exact-check guards until a follow-up safely removes its direct merge path and preserves trusted-PR enrollment behavior.
 
 Application PRs do not require independent AI QA or a PR-body attestation. Delivery-policy changes are Critical and require owner authorization with automated policy/security validation. They must not weaken branch protection or bypass checks.
 
