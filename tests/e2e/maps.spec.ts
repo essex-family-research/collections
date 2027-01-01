@@ -36,24 +36,24 @@ const maps = [
 ];
 
 async function mockMaps(page: Page, member = false) {
-  await page.route("**/api/public/maps**", (route) => {
+  await page.route("**/collections/api/public/maps**", (route) => {
     const url = new URL(route.request().url());
     if (url.pathname.endsWith("/blurred-preview"))
       return route.fulfill({ status: 200, contentType: "image/svg+xml", body: svg("blurred preview", 320, 240) });
     return route.fulfill({ status: 200, contentType: "application/json",
       body: JSON.stringify({ items: maps, nextCursor: null }) });
   });
-  await page.route("**/api/maps/*/image", (route) =>
+  await page.route("**/collections/api/maps/*/image", (route) =>
     route.fulfill({ status: 200, contentType: "image/svg+xml", body: svg("original map") }));
-  await page.route("**/api/maps/*/download", (route) =>
+  await page.route("**/collections/api/maps/*/download", (route) =>
     route.fulfill({ status: 200, contentType: "image/svg+xml",
       headers: { "Content-Disposition": 'attachment; filename="map.jpg"' }, body: svg("download") }));
   await page.route("**/sign-in*", (route) =>
     route.fulfill({ status: 200, contentType: "text/html", body: "<h1>Sign in</h1>" }));
   if (member) {
-    await page.route("**/maps", async (route) => {
+    await page.route("**/maps/", async (route) => {
       const url = new URL(route.request().url());
-      if (url.pathname !== "/maps") return route.continue();
+      if (url.pathname !== "/maps/") return route.continue();
       const response = await route.fetch();
       const html = (await response.text()).replace('data-member="false"', 'data-member="true"');
       return route.fulfill({ response, body: html });
@@ -72,7 +72,7 @@ async function cardBoxes(page: Page) {
 test("@maps guest catalogue: blurred vs placeholder, equal cards, filters, empty, sign-in return", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1000 });
   await mockMaps(page);
-  await page.goto("/maps");
+  await page.goto("/maps/");
   await expect(page.locator(".m-card")).toHaveCount(6);
   await expect(page.locator("#maps-count")).toContainText("6 maps");
   // Rights-evidenced blurred preview vs rights-unknown placeholder.
@@ -127,7 +127,7 @@ test("@maps guest catalogue: blurred vs placeholder, equal cards, filters, empty
 
 test("@maps guest Download and blurred-image click invite sign-in", async ({ page }) => {
   await mockMaps(page);
-  await page.goto("/maps");
+  await page.goto("/maps/");
   await expect(page.locator(".m-card")).toHaveCount(6);
   // VIEW_ONLY card (Chelmsford) has Download disabled.
   await expect(page.locator(".m-card", { hasText: "Plan of Chelmsford" })
@@ -135,7 +135,7 @@ test("@maps guest Download and blurred-image click invite sign-in", async ({ pag
   await page.locator(".m-card").first().getByRole("button", { name: "Download ›" }).click();
   await page.waitForURL(/\/sign-in\?returnTo=/);
   expect(new URL(page.url()).searchParams.get("returnTo")).toContain("action=download");
-  await page.goto("/maps");
+  await page.goto("/maps/");
   await expect(page.locator(".m-card")).toHaveCount(6);
   await page.locator(".m-thumb").first().click();
   await page.waitForURL(/\/sign-in\?returnTo=/);
@@ -145,14 +145,14 @@ test("@maps guest Download and blurred-image click invite sign-in", async ({ pag
 test("@maps member viewer: every control, preset, slider, keyboard, reset on change", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1000 });
   await mockMaps(page, true);
-  await page.goto("/maps");
+  await page.goto("/maps/");
   await expect(page.locator(".m-card")).toHaveCount(6);
   await page.locator(".m-card").first().getByRole("button", { name: "View ›" }).click();
   const viewer = page.locator("#viewer");
   await expect(viewer).toBeVisible();
   await expect(page.locator("#viewer-title")).toContainText("Blackwater");
   const img = page.locator("#viewer-img");
-  await expect(img).toHaveAttribute("src", /\/api\/maps\/.+\/image/);
+  await expect(img).toHaveAttribute("src", /\/collections\/api\/maps\/.+\/image/);
 
   // Zoom buttons + percentage reset.
   await page.getByRole("button", { name: "Zoom in" }).click();
@@ -277,7 +277,7 @@ test("@maps tablet and mobile screenshots, equal cards, no overflow", async ({ p
   mkdirSync("test-results/maps-screenshots", { recursive: true });
   for (const [name, width, height] of [["tablet", 768, 1024], ["mobile", 390, 844]] as const) {
     await page.setViewportSize({ width, height });
-    await page.goto("/maps");
+    await page.goto("/maps/");
     await expect(page.locator(".m-card")).toHaveCount(6);
     const boxes = await cardBoxes(page);
     console.log(`MAPS_CARD_BOXES_${name.toUpperCase()}`, JSON.stringify(boxes));
@@ -293,10 +293,10 @@ test("@maps tablet and mobile screenshots, equal cards, no overflow", async ({ p
 });
 
 test("@maps honest empty state when catalogue unavailable", async ({ page }) => {
-  await page.route("**/api/public/maps*", (route) =>
+  await page.route("**/collections/api/public/maps*", (route) =>
     route.fulfill({ status: 503, contentType: "application/json",
       body: JSON.stringify({ error: { code: "dependency_unavailable", message: "down" }, requestId: "t" }) }));
-  await page.goto("/maps");
+  await page.goto("/maps/");
   await expect(page.locator("#maps-status")).toContainText("temporarily unavailable");
   await expect(page.locator(".m-card")).toHaveCount(0);
 });
@@ -304,10 +304,10 @@ test("@maps honest empty state when catalogue unavailable", async ({ page }) => 
 test("@maps member thumbnail 403 falls back to placeholder", async ({ page }) => {
   await mockMaps(page, true);
   // Registered after mockMaps so this denial wins for member thumbnails.
-  await page.route("**/api/maps/*/image", (route) =>
+  await page.route("**/collections/api/maps/*/image", (route) =>
     route.fulfill({ status: 403, contentType: "application/json",
       body: JSON.stringify({ error: { code: "forbidden", message: "no" }, requestId: "t" }) }));
-  await page.goto("/maps");
+  await page.goto("/maps/");
   await expect(page.locator(".m-card")).toHaveCount(6);
   await expect(page.locator("#maps-grid .m-placeholder").first()).toBeVisible();
 });
@@ -323,18 +323,23 @@ test("@maps member thumbnail 403 falls back to placeholder", async ({ page }) =>
  */
 test("@maps non-mocked guest denials: blurred 404, originals 401, SSR no-store", async ({ request }) => {
   const id = "99999999-9999-4999-8999-999999999999";
-  const blurred = await request.get(`/api/public/maps/${id}/blurred-preview`);
+  const blurred = await request.get(`/collections/api/public/maps/${id}/blurred-preview`);
   expect(blurred.status()).toBe(404);
   expect(blurred.headers()["content-type"] ?? "").not.toContain("image/");
-  for (const path of [`/api/maps/${id}/image`, `/api/maps/${id}/download`]) {
+  for (const path of [`/collections/api/maps/${id}/image`, `/collections/api/maps/${id}/download`]) {
     const res = await request.get(path);
     expect(res.status()).toBe(401);
     expect(res.headers()["content-type"] ?? "").not.toContain("image/");
   }
-  const page = await request.get("/maps");
+  // Canonical page contract: exact /maps 308s to /maps/ with the query kept.
+  const redirect = await request.get("/maps?q=1", { maxRedirects: 0 });
+  expect(redirect.status()).toBe(308);
+  expect(redirect.headers().location).toBe("/maps/?q=1");
+  const page = await request.get("/maps/");
   expect(page.status()).toBe(200);
   expect(page.headers()["cache-control"] ?? "").toContain("no-store");
-  const list = await request.get("/api/public/maps");
+  expect(page.headers()["content-security-policy"] ?? "").toContain("script-src 'self'");
+  const list = await request.get("/collections/api/public/maps");
   if (list.status() === 200) {
     const body = await list.json();
     for (const item of body.items ?? []) expect(item.downloadRights).not.toBe("PRIVATE");

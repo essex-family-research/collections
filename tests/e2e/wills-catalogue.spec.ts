@@ -12,10 +12,10 @@ const firstId: string = search.items[0].id;
 
 /** Keep the browser tests independent of a database and platform auth. */
 async function mockCatalogue(page: Page) {
-  await page.route("**/api/wills/facets", (route) =>
+  await page.route("**/collections/api/wills/facets", (route) =>
     route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(facets) }),
   );
-  await page.route("**/api/wills/search?*", (route) => {
+  await page.route("**/collections/api/wills/search?*", (route) => {
     const url = new URL(route.request().url());
     const q = url.searchParams.get("q")?.toLowerCase() ?? "";
     const body = q === "nothing-matches"
@@ -32,8 +32,12 @@ async function mockCatalogue(page: Page) {
 }
 
 test("@wills public catalogue renders cards, facets, pagination and screenshots", async ({ page }, testInfo) => {
+  // Canonical page contract: exact /wills 308s to /wills/ with the query kept.
+  const redirect = await page.request.get("/wills?q=x", { maxRedirects: 0 });
+  expect(redirect.status()).toBe(308);
+  expect(redirect.headers().location).toBe("/wills/?q=x");
   await mockCatalogue(page);
-  const response = await page.goto("/wills");
+  const response = await page.goto("/wills/");
   expect(response?.status()).toBe(200);
   await expect(page.locator(".w-card")).toHaveCount(2);
   await expect(page.locator("#wills-count")).toContainText("137 wills found");
@@ -59,7 +63,7 @@ test("@wills search, filter, copy and layout remain keyboard accessible", async 
       value: { writeText: async (text: string) => { (window as any).__copiedReference = text; } },
     });
   });
-  await page.goto("/wills");
+  await page.goto("/wills/");
   await expect(page.locator(".w-card")).toHaveCount(2);
 
   await page.getByRole("searchbox", { name: "Search wills" }).fill("Fairweather");
@@ -78,7 +82,7 @@ test("@wills search, filter, copy and layout remain keyboard accessible", async 
 
 test("@wills detail deep link and Back preserve catalogue state", async ({ page }) => {
   await mockCatalogue(page);
-  await page.goto(`/wills?q=Fairweather&will=${firstId}`);
+  await page.goto(`/wills/?q=Fairweather&will=${firstId}`);
   await expect(page.locator("#wills-detail")).toBeVisible();
   await expect(page.locator("#wills-detail")).toContainText("Fairweather, Martha");
   await page.keyboard.press("Escape");
@@ -95,10 +99,10 @@ test("@wills detail deep link and Back preserve catalogue state", async ({ page 
 test("@wills deep link resolves a published Will beyond the first browse page by ID", async ({ page }) => {
   const target = search.items[1];
   let idLookups = 0;
-  await page.route("**/api/wills/facets", (route) =>
+  await page.route("**/collections/api/wills/facets", (route) =>
     route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(facets) }),
   );
-  await page.route("**/api/wills/search?*", (route) => {
+  await page.route("**/collections/api/wills/search?*", (route) => {
     const url = new URL(route.request().url());
     if (url.searchParams.get("id") === target.id) {
       idLookups += 1;
@@ -117,7 +121,7 @@ test("@wills deep link resolves a published Will beyond the first browse page by
     });
   });
 
-  await page.goto(`/wills?will=${target.id}`);
+  await page.goto(`/wills/?will=${target.id}`);
   await expect(page.locator("#wills-detail")).toBeVisible();
   await expect(page.locator("#wills-detail")).toContainText("Dorrington, Hester");
   expect(idLookups).toBeGreaterThan(0);
@@ -128,7 +132,7 @@ test("@wills deep link resolves a published Will beyond the first browse page by
 
 test("@wills malformed URL normalizes and empty search can be cleared", async ({ page }) => {
   await mockCatalogue(page);
-  await page.goto("/wills?sort=bogus&century=999&will=%3Cscript%3E&q=nothing-matches");
+  await page.goto("/wills/?sort=bogus&century=999&will=%3Cscript%3E&q=nothing-matches");
   await expect(page.locator(".w-state-title")).toHaveText("No wills match that search.");
   expect(new URL(page.url()).searchParams.has("sort")).toBe(false);
   expect(new URL(page.url()).searchParams.has("century")).toBe(false);
@@ -138,17 +142,17 @@ test("@wills malformed URL normalizes and empty search can be cleared", async ({
 });
 
 test("@wills 429 and 503 show retryable errors without clearing the query", async ({ page }) => {
-  await page.route("**/api/wills/facets", (route) =>
+  await page.route("**/collections/api/wills/facets", (route) =>
     route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(facets) }),
   );
   let calls = 0;
-  await page.route("**/api/wills/search?*", (route) => {
+  await page.route("**/collections/api/wills/search?*", (route) => {
     calls += 1;
     if (calls === 1) return route.fulfill({ status: 429, contentType: "application/json", headers: { "Retry-After": "2" }, body: JSON.stringify({ error: { code: "rate_limited", message: "Too many requests." } }) });
     if (calls === 2) return route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ error: { code: "service_unavailable", message: "Search is temporarily unavailable." } }) });
     return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(search) });
   });
-  await page.goto("/wills?q=Fairweather");
+  await page.goto("/wills/?q=Fairweather");
   await expect(page.locator(".w-state-title")).toContainText("Too many searches");
   await expect(page.getByRole("searchbox", { name: "Search wills" })).toHaveValue("Fairweather");
   await page.getByRole("button", { name: "Try again" }).click();
@@ -161,7 +165,7 @@ test("@wills mobile layout stays within viewport", async ({ page }, testInfo) =>
   await page.setViewportSize({ width: 390, height: 844 });
   await page.emulateMedia({ reducedMotion: "reduce" });
   await mockCatalogue(page);
-  await page.goto("/wills");
+  await page.goto("/wills/");
   await expect(page.locator(".w-card")).toHaveCount(2);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   await page.screenshot({ path: testInfo.outputPath("wills-mobile.png"), fullPage: true });

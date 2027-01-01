@@ -311,10 +311,116 @@
         ]
       }
     },
+    "/collections/api/public/wills": {
+      "get": {
+        "summary": "List published Wills (guest metadata) (browser same-domain namespace)",
+        "description": "Browser same-domain namespace route: identical behavior and contract to GET /api/public/wills. Published records only; PRIVATE records never appear. No file IDs or storage keys. 503 when catalogue storage is not configured.",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Page of published Wills.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "items",
+                    "nextCursor"
+                  ],
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/PublicWill"
+                      }
+                    },
+                    "nextCursor": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/DependencyUnavailable"
+          }
+        },
+        "tags": [
+          "Public catalogue"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ListCursor"
+          },
+          {
+            "$ref": "#/components/parameters/ListLimit"
+          },
+          {
+            "$ref": "#/components/parameters/ListQuery"
+          }
+        ]
+      }
+    },
     "/api/public/wills/{id}": {
       "get": {
         "summary": "Get published Will (guest metadata)",
         "description": "404 for unknown, unpublished or PRIVATE records.",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Published record metadata.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/PublicWill"
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/DependencyUnavailable"
+          }
+        },
+        "tags": [
+          "Public catalogue"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Id"
+          }
+        ]
+      }
+    },
+    "/collections/api/public/wills/{id}": {
+      "get": {
+        "summary": "Get published Will (guest metadata) (browser same-domain namespace)",
+        "description": "Browser same-domain namespace route: identical behavior and contract to GET /api/public/wills/{id}. 404 for unknown, unpublished or PRIVATE records.",
         "security": [],
         "responses": {
           "200": {
@@ -417,6 +523,67 @@
         ]
       }
     },
+    "/collections/api/public/maps": {
+      "get": {
+        "summary": "List published Maps (guest metadata) (browser same-domain namespace)",
+        "description": "Browser same-domain namespace route: identical behavior and contract to GET /api/public/maps. Published records only; PRIVATE records never appear. No file IDs or storage keys. 503 when catalogue storage is not configured.",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Page of published Maps.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "items",
+                    "nextCursor"
+                  ],
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/PublicMap"
+                      }
+                    },
+                    "nextCursor": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/DependencyUnavailable"
+          }
+        },
+        "tags": [
+          "Public catalogue"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ListCursor"
+          },
+          {
+            "$ref": "#/components/parameters/ListLimit"
+          },
+          {
+            "$ref": "#/components/parameters/ListQuery"
+          }
+        ]
+      }
+    },
     "/api/public/maps/{id}": {
       "get": {
         "summary": "Get published Map (guest metadata)",
@@ -462,10 +629,89 @@
         ]
       }
     },
+    "/collections/api/public/maps/{id}": {
+      "get": {
+        "summary": "Get published Map (guest metadata) (browser same-domain namespace)",
+        "description": "Browser same-domain namespace route: identical behavior and contract to GET /api/public/maps/{id}. 404 for unknown, unpublished or PRIVATE records.",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Published record metadata.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/PublicMap"
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/DependencyUnavailable"
+          }
+        },
+        "tags": [
+          "Public catalogue"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Id"
+          }
+        ]
+      }
+    },
     "/api/public/maps/{id}/blurred-preview": {
       "get": {
         "summary": "Blurred Map preview (guest)",
         "description": "Binary WebP blurred derivative only when public-display rights are evidenced and a rights-allowed image exists; otherwise 404 with no image bytes.",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Blurred WebP preview.",
+            "content": {
+              "image/webp": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "tags": [
+          "Public catalogue"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Id"
+          }
+        ]
+      }
+    },
+    "/collections/api/public/maps/{id}/blurred-preview": {
+      "get": {
+        "summary": "Blurred Map preview (guest) (browser same-domain namespace)",
+        "description": "Browser same-domain namespace route: identical behavior and contract to GET /api/public/maps/{id}/blurred-preview. Binary WebP blurred derivative only when public-display rights are evidenced and a rights-allowed image exists; otherwise 404 with no image bytes.",
         "security": [],
         "responses": {
           "200": {
@@ -611,10 +857,164 @@
         ]
       }
     },
+    "/collections/api/wills/search": {
+      "get": {
+        "summary": "Search published Wills (member) (browser same-domain namespace)",
+        "description": "Browser same-domain namespace route: identical behavior and contract to GET /api/wills/search. Member identity required. Fail-closed 503 while the catalogue switch is off, before identity verification. The id parameter is an exact published-record lookup and must not be combined with other parameters.",
+        "security": [
+          {
+            "memberIdentity": [],
+            "memberSignature": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Search page.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SearchResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PublicBadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/MemberUnauthenticated"
+          },
+          "429": {
+            "$ref": "#/components/responses/PublicRateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/PublicUnavailable"
+          }
+        },
+        "tags": [
+          "Member Wills"
+        ],
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "maxLength": 120
+            },
+            "description": "Free-text query."
+          },
+          {
+            "name": "parish",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "maxLength": 100
+            }
+          },
+          {
+            "name": "archive",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "maxLength": 100
+            }
+          },
+          {
+            "name": "century",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "pattern": "^([1-9][0-9]{0,2}|unknown)$"
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "relevance",
+                "surname-az",
+                "surname-za",
+                "year-asc",
+                "year-desc"
+              ]
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 48,
+              "default": 24
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "Opaque keyset cursor from a previous response."
+          },
+          {
+            "name": "id",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Exact lookup; mutually exclusive with all other parameters."
+          }
+        ]
+      }
+    },
     "/api/wills/facets": {
       "get": {
         "summary": "Wills facets (member)",
         "description": "Member identity required; any query parameter is 400. Fail-closed 503 while the catalogue switch is off.",
+        "security": [
+          {
+            "memberIdentity": [],
+            "memberSignature": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Facet values with published-only counts.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FacetsResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/PublicBadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/MemberUnauthenticated"
+          },
+          "429": {
+            "$ref": "#/components/responses/PublicRateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/PublicUnavailable"
+          }
+        },
+        "tags": [
+          "Member Wills"
+        ]
+      }
+    },
+    "/collections/api/wills/facets": {
+      "get": {
+        "summary": "Wills facets (member) (browser same-domain namespace)",
+        "description": "Browser same-domain namespace route: identical behavior and contract to GET /api/wills/facets. Member identity required; any query parameter is 400. Fail-closed 503 while the catalogue switch is off.",
         "security": [
           {
             "memberIdentity": [],
@@ -892,6 +1292,248 @@
         ]
       }
     },
+    "/collections/api/wills/{id}/pdf": {
+      "get": {
+        "summary": "Will PDF (member) (browser same-domain namespace)",
+        "description": "Browser same-domain namespace route: identical behavior and contract to GET /api/wills/{id}/pdf. Member identity required; fail-closed 503 while the catalogue switch is off. Supports single Range requests and If-None-Match.",
+        "security": [
+          {
+            "memberIdentity": [],
+            "memberSignature": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "PDF bytes (inline, or attachment when download=1).",
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            },
+            "headers": {
+              "Accept-Ranges": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "206": {
+            "description": "Single byte range of the PDF.",
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "If-None-Match matched the current ETag."
+          },
+          "400": {
+            "$ref": "#/components/responses/PublicBadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/MemberUnauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/PublicForbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/PublicNotFound"
+          },
+          "416": {
+            "description": "Range not satisfiable.",
+            "headers": {
+              "Content-Range": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/PublicRateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/PublicUnavailable"
+          }
+        },
+        "tags": [
+          "Member Wills"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Id"
+          },
+          {
+            "name": "download",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "0",
+                "1"
+              ],
+              "default": "0"
+            },
+            "description": "1 = attachment disposition; anything else inline."
+          },
+          {
+            "name": "Range",
+            "in": "header",
+            "schema": {
+              "type": "string"
+            },
+            "description": "Single byte range, e.g. bytes=0-1023."
+          },
+          {
+            "name": "If-None-Match",
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      "head": {
+        "summary": "Will PDF headers (member) (browser same-domain namespace)",
+        "description": "Browser same-domain namespace route: identical behavior and contract to HEAD /api/wills/{id}/pdf. Same gate and headers as GET, without a body.",
+        "security": [
+          {
+            "memberIdentity": [],
+            "memberSignature": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "PDF bytes (inline, or attachment when download=1).",
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            },
+            "headers": {
+              "Accept-Ranges": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "206": {
+            "description": "Single byte range of the PDF.",
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "If-None-Match matched the current ETag."
+          },
+          "400": {
+            "$ref": "#/components/responses/PublicBadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/MemberUnauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/PublicForbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/PublicNotFound"
+          },
+          "416": {
+            "description": "Range not satisfiable.",
+            "headers": {
+              "Content-Range": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/PublicRateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/PublicUnavailable"
+          }
+        },
+        "tags": [
+          "Member Wills"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Id"
+          },
+          {
+            "name": "download",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "0",
+                "1"
+              ],
+              "default": "0"
+            },
+            "description": "1 = attachment disposition; anything else inline."
+          },
+          {
+            "name": "Range",
+            "in": "header",
+            "schema": {
+              "type": "string"
+            },
+            "description": "Single byte range, e.g. bytes=0-1023."
+          },
+          {
+            "name": "If-None-Match",
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
     "/api/maps/{id}/image": {
       "get": {
         "summary": "Map file image (member)",
@@ -940,10 +1582,106 @@
         ]
       }
     },
+    "/collections/api/maps/{id}/image": {
+      "get": {
+        "summary": "Map file image (member) (browser same-domain namespace)",
+        "description": "Browser same-domain namespace route: identical behavior and contract to GET /api/maps/{id}/image. First rights-allowed image file of a published Map, inline. Guest 401 before any storage access; PRIVATE records and non-allowed file rights are 403.",
+        "security": [
+          {
+            "memberIdentity": [],
+            "memberSignature": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "File bytes with the stored media type.",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/DependencyUnavailable"
+          }
+        },
+        "tags": [
+          "Member Maps"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Id"
+          }
+        ]
+      }
+    },
     "/api/maps/{id}/download": {
       "get": {
         "summary": "Map file download (member)",
         "description": "First rights-allowed file of a published Map as an attachment; requires MEMBERS_DOWNLOAD rights. Guest 401 before any storage access; PRIVATE records and non-allowed file rights are 403.",
+        "security": [
+          {
+            "memberIdentity": [],
+            "memberSignature": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "File bytes with the stored media type.",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/DependencyUnavailable"
+          }
+        },
+        "tags": [
+          "Member Maps"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Id"
+          }
+        ]
+      }
+    },
+    "/collections/api/maps/{id}/download": {
+      "get": {
+        "summary": "Map file download (member) (browser same-domain namespace)",
+        "description": "Browser same-domain namespace route: identical behavior and contract to GET /api/maps/{id}/download. First rights-allowed file of a published Map as an attachment; requires MEMBERS_DOWNLOAD rights. Guest 401 before any storage access; PRIVATE records and non-allowed file rights are 403.",
         "security": [
           {
             "memberIdentity": [],

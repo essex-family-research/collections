@@ -223,7 +223,7 @@ test("guest View (401) opens the sign-in flow with a safe will/action/state retu
   );
   assert.equal(state.loads, 0, "PDF.js must stay unloaded for guests");
   assert.equal(state.fetches[0].init.method, "HEAD");
-  assert.match(state.fetches[0].url, /^\/api\/wills\/w-1\/pdf\?download=0$/);
+  assert.match(state.fetches[0].url, /^\/collections\/api\/wills\/w-1\/pdf\?download=0$/);
 });
 
 test("guest Download (401) routes to sign-in with action=download and download=1 request", async () => {

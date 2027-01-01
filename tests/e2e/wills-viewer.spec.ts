@@ -10,16 +10,16 @@ const facetsFixture = JSON.parse(
 const willId: string = searchFixture.response.body.items[0].id;
 
 async function mockCatalogue(page: Page): Promise<void> {
-  await page.route("**/api/wills/search?**", (route) =>
+  await page.route("**/collections/api/wills/search?**", (route) =>
     route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(searchFixture.response.body) }),
   );
-  await page.route("**/api/wills/facets", (route) =>
+  await page.route("**/collections/api/wills/facets", (route) =>
     route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(facetsFixture.response.body) }),
   );
 }
 
 async function openWill(page: Page): Promise<void> {
-  await page.goto("/wills?q=martha");
+  await page.goto("/wills/?q=martha");
   await page.getByRole("button", { name: "Fairweather, Martha" }).first().click();
   await expect(page.locator("#wills-detail")).toBeVisible();
 }
@@ -51,7 +51,7 @@ test.beforeEach(async ({ page }) => {
 
 test("@wills-viewer anonymous View keeps catalogue state in same-origin sign-in return", async ({ page }) => {
   const pdfRequests: string[] = [];
-  await page.route(`**/api/wills/${willId}/pdf?**`, (route) => {
+  await page.route(`**/collections/api/wills/${willId}/pdf?**`, (route) => {
     pdfRequests.push(route.request().method());
     return route.fulfill({ status: 401, contentType: "application/json", body: '{"error":{"code":"unauthorized"}}' });
   });
@@ -70,7 +70,7 @@ for (const [status, message] of [
   [503, "The document service is temporarily unavailable. Please try again."],
 ] as const) {
   test(`@wills-viewer ${status} shows distinct safe feedback`, async ({ page }) => {
-    await page.route(`**/api/wills/${willId}/pdf?**`, (route) =>
+    await page.route(`**/collections/api/wills/${willId}/pdf?**`, (route) =>
       route.fulfill({ status, contentType: "application/json", body: '{"error":{"message":"private bucket key"}}' }),
     );
     await openWill(page);
@@ -91,7 +91,7 @@ test("@wills-viewer renders same-origin PDF lazily, traps focus and restores it 
   page.on("request", (request) => {
     if (/pdf(?:\.worker)?(?:\.[\w-]+)?\.mjs/.test(request.url())) loadedScripts.push(request.url());
   });
-  await page.route(`**/api/wills/${willId}/pdf?**`, (route) => {
+  await page.route(`**/collections/api/wills/${willId}/pdf?**`, (route) => {
     pdfRequests.push(`${route.request().method()} ${route.request().url()}`);
     return route.fulfill({
       status: 200,
@@ -124,7 +124,7 @@ test("@wills-viewer renders same-origin PDF lazily, traps focus and restores it 
 
 test("@wills-viewer reduced motion disables viewer animation", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
-  await page.route(`**/api/wills/${willId}/pdf?**`, (route) => route.fulfill({ status: 503 }));
+  await page.route(`**/collections/api/wills/${willId}/pdf?**`, (route) => route.fulfill({ status: 503 }));
   await openWill(page);
   await page.locator("#wills-detail").getByRole("button", { name: "View PDF" }).click();
   const viewer = page.locator('[data-wills-viewer-dialog]');

@@ -1,7 +1,8 @@
 /**
  * Search/facets client for the public Wills catalogue (lane A, task 2.2).
  *
- * The page talks to `GET /api/wills/search` and `GET /api/wills/facets`
+ * The page talks to `GET /collections/api/wills/search` and
+ * `GET /collections/api/wills/facets`
  * (lane B) exclusively through this module, so integration can swap the
  * transport and unit tests can inject a mock `fetch` built from the contract
  * fixtures in `tests/fixtures/wills/contracts/*.json`.
@@ -66,7 +67,7 @@ export function isCenturyValue(value: string): boolean {
   return n >= 1 && n <= 99;
 }
 
-/** Build the query string for `GET /api/wills/search`, honoring contract caps. */
+/** Build the query string for `GET /collections/api/wills/search`, honoring contract caps. */
 export function buildSearchQuery(query: SearchQuery): URLSearchParams {
   const params = new URLSearchParams();
   const q = (query.q ?? "").trim().slice(0, QUERY_MAX_CHARS);
@@ -212,7 +213,7 @@ async function requestJson<T>(
   }
 }
 
-/** `GET /api/wills/search` — never throws except on caller abort. */
+/** `GET /collections/api/wills/search` — never throws except on caller abort. */
 export async function searchWills(
   query: SearchQuery,
   fetchImpl: FetchLike = globalThis.fetch,
@@ -245,7 +246,7 @@ export async function lookupWill(
   );
 }
 
-/** `GET /api/wills/facets` — never throws except on caller abort. */
+/** `GET /collections/api/wills/facets` — never throws except on caller abort. */
 export async function fetchFacets(
   fetchImpl: FetchLike = globalThis.fetch,
 ): Promise<ApiResult<FacetsResponse>> {

@@ -14,6 +14,12 @@ import { env as workerEnv } from "cloudflare:workers";
 import { verifyIdentitySignature } from "../lib/wills/server/identity";
 import { runtimeEnv } from "../lib/wills/server/http";
 
+// SSR (not prerendered) since the same-domain change: the slashless
+// canonical 308 (/wills -> /wills/ with query preserved) and the strict
+// CSP must come from src/middleware.ts deterministically on preview and
+// production alike — the asset layer's html_handling redirect proved to be
+// a 307 in preview (recorded in the change report), so prerendering the
+// shell would make the redirect mechanism platform-dependent.
 export const prerender = false;
 
 const env = { ...runtimeEnv(Astro.locals), ...(workerEnv as Record<string, unknown>) };
@@ -32,12 +38,26 @@ const chips = ["Aylett", "Fyfield", "Yeoman", "South Weald"];
 			name="viewport"
 			content="width=device-width, initial-scale=1, viewport-fit=cover"
 		/>
-		<link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-		<link rel="icon" href="/favicon.ico" />
+		<link rel="icon" type="image/svg+xml" href="/collections/favicon.svg" />
+		<link rel="icon" href="/collections/favicon.ico" />
 		<meta name="generator" content={Astro.generator} />
 		<title>Wills — Essex Family Research</title>
 		<meta
 			name="description"
+			content="Search historic wills from Essex parishes and beyond by surname, parish, occupation or archive reference."
+		/>
+		<link
+			rel="canonical"
+			href="https://www.essexfamilyresearch.org/wills/"
+		/>
+		<meta
+			property="og:url"
+			content="https://www.essexfamilyresearch.org/wills/"
+		/>
+		<meta property="og:type" content="website" />
+		<meta property="og:title" content="Wills — Essex Family Research" />
+		<meta
+			property="og:description"
 			content="Search historic wills from Essex parishes and beyond by surname, parish, occupation or archive reference."
 		/>
 	</head>
