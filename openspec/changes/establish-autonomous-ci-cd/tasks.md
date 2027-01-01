@@ -1,5 +1,7 @@
 # Tasks
 
+> **Policy update:** Completed tasks below preserve the delivery history. Their former QA and direct-merge mechanisms were removed by `smart-change-aware-ci`; they are not current requirements.
+
 ## 1. Foundation and OpenSpec
 
 - [x] 1.1 Complete `proposal.md`, `design.md`, capability specs, and `tasks.md`; verify `openspec validate establish-autonomous-ci-cd --strict` passes

@@ -63,7 +63,7 @@
     "/api/docs": {
       "get": {
         "summary": "Scalar API reference (Admin only)",
-        "description": "Admin-grant-only HTML reference. Requires a current ADMIN grant confirmed by studio authorize; EDITOR, member and guest requests are rejected with a generic HTML page containing no spec or bundle reference. Fail-closed 503 when assertion/authorize infrastructure is unavailable (a request with no assertion is 401 first, as on other Admin routes).",
+        "description": "Admin/Editor-grant-only HTML reference. Requires a current ADMIN or EDITOR grant confirmed by studio authorize; EDITOR, member and guest requests are rejected with a generic HTML page containing no spec or bundle reference. Fail-closed 503 when assertion/authorize infrastructure is unavailable (a request with no assertion is 401 first, as on other Admin routes).",
         "security": [
           {
             "adminAssertion": [],
@@ -130,7 +130,7 @@
     "/api/docs/openapi.json": {
       "get": {
         "summary": "OpenAPI document (Admin only)",
-        "description": "The OpenAPI 3.1 document for this API. Same Admin-only gate as the reference page; never a static asset.",
+        "description": "The OpenAPI 3.1 document for this API. Same Admin/Editor-only gate as the reference page; never a static asset.",
         "security": [
           {
             "adminAssertion": [],
@@ -145,6 +145,89 @@
                 "schema": {
                   "type": "object",
                   "additionalProperties": true
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/DependencyUnavailable"
+          }
+        },
+        "tags": [
+          "API docs"
+        ]
+      }
+    },
+    "/api/docs/exchange": {
+      "get": {
+        "summary": "Docs sign-in exchange page",
+        "description": "Public bootstrap page (noindex, no spec, no Scalar bundle). Inline script reads a short-lived platform-minted ticket from the URL fragment and POSTs it to the exchange endpoint.",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "HTML exchange page.",
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/DependencyUnavailable"
+          }
+        },
+        "tags": [
+          "API docs"
+        ]
+      },
+      "post": {
+        "summary": "Exchange a docs ticket for the docs cookie",
+        "description": "Verifies a short-lived signed docs ticket, re-checks the current ADMIN or EDITOR grant with studio authorize, and sets the HttpOnly docs cookie used by the docs gate. Fail-closed: invalid or expired ticket 401, no current Admin/Editor grant 403, authorize unavailable 503; failures set no cookie.",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "token": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "token"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Cookie set; body carries the redirect target.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "redirect": {
+                      "type": "string"
+                    }
+                  }
                 }
               }
             }

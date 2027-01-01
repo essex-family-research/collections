@@ -2,7 +2,7 @@
 
 ## External prerequisites (blockers, not collections task progress)
 
-- Before the first High/Critical feature PR can merge, the delivery-policy owner must supply trusted independent-QA evidence, configure server-enforced protected `main` and required `tests-passed`, and verify `scripts/ci/merge-pr.mjs` allows only the checked commit. Current failures are documented in `docs/ci/overview.md` and `docs/ci/github-settings.md`; do not weaken the gates.
+- High/Critical feature PRs require the server-enforced `CI / tests-passed` check on protected `main`. GitHub Native Auto-Merge checks the exact current head. Production access and deployment remain separately owner-gated.
 - Before production routing, the Cloudflare owner must verify scoped credentials, Worker/domain identity, Workers Builds, Service Binding or reverse-proxy capability, version history, billing, and rollback readiness. Record results; unverified plan capability remains a blocker.
 - The platform owner must create and deliver a separate OpenSpec change implementing identity signing per `docs/wills-identity-contract.md` (`x-essex-identity`/`x-essex-signature`, HMAC-SHA256 over `v1.` + header, audience `collections-wills`, <=60 s lifetime, single-use nonce) and same-origin header injection for `/wills` and `/api/wills/*`. Collections verifies fail-closed and owns the PDF endpoint in this pilot; the signing work, its tasks, PR, and release evidence belong to the platform repo. Verify with a real member session and a direct-host anonymous 401 probe.
 - The media owner must prove originals in private `essex-archives/wills/` and legacy PDFs in `essex-media/media/astro-public/wills/` cannot be read anonymously; remediate any legacy exposure and repeat the proof before release.
@@ -53,7 +53,7 @@
 - [ ] 5.1 Connect page to live member-gated search/facets and viewer to the collections-owned `GET/HEAD /api/wills/:id/pdf` endpoint; verify same-origin e2e for guest 401 on metadata and PDF, member search/View/Download with a valid signed identity, expired identity, and unavailable backend.
 - [ ] 5.2 Confirm the platform companion signing change URL/commit against `docs/wills-identity-contract.md`, private `essex-archives/wills/` anonymous-denial proof, role ordering, range/HEAD/416 behavior, and legacy public-media remediation evidence; verify all evidence exists before claiming end-to-end readiness.
 - [ ] 5.3 Classify each actual diff with `node scripts/ci/classify-risk.mjs --base origin/main --head HEAD`, record progress with `scripts/ci/task-ledger.mjs`, and execute every required local gate; verify successful logs and mark unavailable gates blocked.
-- [ ] 5.4 Run `openspec validate --all --strict` and required security, independent QA, integration, accessibility, visual, bundle, and e2e checks; verify results for the exact PR head before `scripts/ci/merge-pr.mjs` is considered.
+- [ ] 5.4 Run `openspec validate --all --strict` and required security, integration, accessibility, visual, bundle, and E2E checks; verify results for the exact PR head before Native Auto-Merge is enabled.
 - [ ] 5.5 After separately authorized production routing, run `scripts/ci/verify-production.mjs` and live public-search/authorized/anonymous PDF probes; verify deployment commit matches the checked commit and `scripts/ci/rollback.mjs --readiness` evidence is recorded.
 
 ## 7. QA fixes: DB nonce claim, views, importer guard, split credentials (Critical, flag OFF)

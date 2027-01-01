@@ -1,5 +1,7 @@
 # Design
 
+> **Policy update:** Sections describing mandatory independent QA, authenticated reviewer allowlists, review-triggered CI, `merge-pr.mjs`, or direct merging record the former design and are superseded by `smart-change-aware-ci`. Current normative behavior uses `CI / tests-passed` and GitHub Native Auto-Merge.
+
 ## Context
 
 See `proposal.md` for motivation. Audit findings that shape the design:

@@ -39,10 +39,9 @@ Wills database check. These results do not establish production readiness.
    routing, CSP, Workers Builds, and private media access on the target
    account before the production release. The isolate limiter
    alone is not sufficient for public traffic.
-4. **Delivery gates.** The repository's High/Critical independent QA currently
-   fails closed; protected `main`, Auto-Merge, and Cloudflare deployment setup
-   remain unverified per `docs/ci/overview.md`. Keep release tasks open until
-   the owning delivery-policy work provides evidence.
+4. **Delivery gates.** Pull request eligibility is based on the protected
+   `CI / tests-passed` result and GitHub Native Auto-Merge. Keep release tasks
+   open until the required checks and Cloudflare deployment setup are verified.
 
 The supplied tarball and any other pre-existing untracked work remain outside
 this integration result. No production credentials or deployment were used.

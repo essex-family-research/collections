@@ -9,8 +9,8 @@ The current CI repeats setup across many jobs and gates ordinary application PRs
 - Select checks from the full base-to-head diff and dependency impact, including renames and deletions.
 - Keep CSS and documentation changes out of unrelated database and application suites.
 - Replace `quality-gate` with `CI / tests-passed`, which distinguishes pass, fail, not required, blocked, and cancellation/skip outcomes.
-- Remove independent QA, reviewer allowlists, QA attestations, review-triggered reruns, and legacy merge requirements.
-- Use GitHub Native Auto-Merge after repository settings require `CI / tests-passed`; keep the custom workflow only until that migration is verified.
+- Remove independent QA, QA reviewer allowlists, QA attestations, review-triggered reruns, direct merge scripts, and legacy merge requirements.
+- Use GitHub Native Auto-Merge after repository settings require `CI / tests-passed`; after verification, retain only a small trusted exact-head enrollment step that asks GitHub to enable native auto-merge for application PRs.
 - Preserve fork, draft, conflict, stale-head, security, Cloudflare deployment, health-check, and rollback protections.
 
 ## Impact

@@ -6,6 +6,7 @@
     "node": ">=22.23.4"
   },
   "scripts": {
+    "postinstall": "node scripts/ci/patch-cf-16167.mjs",
     "dev": "astro dev",
     "build": "astro build",
     "preview": "astro preview",
@@ -23,7 +24,6 @@
     "ci:aggregate": "node scripts/ci/aggregate-test-results.mjs",
     "ci:verify-production": "node scripts/ci/verify-production.mjs",
     "ci:rollback": "node scripts/ci/rollback.mjs",
-    "ci:merge": "node scripts/ci/merge-pr.mjs",
     "ci:ledger": "node scripts/ci/task-ledger.mjs",
     "ci:github-settings": "node scripts/ci/check-github-settings.mjs",
     "ci:configure-cloudflare": "node scripts/ci/configure-cloudflare-builds.mjs"
@@ -33,7 +33,7 @@
     "@neondatabase/serverless": "^1.2.2",
     "@scalar/api-reference": "1.89.0",
     "astro": "^7.5.4",
-    "cf": "^1.4.0",
+    "cf": "1.4.0",
     "openseadragon": "^6.1.1",
     "pdfjs-dist": "^6.5.438"
   },
