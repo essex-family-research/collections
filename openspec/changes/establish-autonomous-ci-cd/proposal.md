@@ -25,7 +25,7 @@ security, and must fail closed when the scope of a change is unknown.
   `npm audit` and lockfile integrity for dependency/security gates.
 - Replace the missing CI with `.github/workflows/ci.yml` and a reusable set of
   workflows that classify every Pull Request, run the selected gates, and expose
-  one required `quality-gate` status from a fail-closed aggregator that
+  one required `tests-passed` status from a fail-closed aggregator that
   distinguishes Passed / Failed / Not Required / Skipped Unexpectedly /
   Cancelled / Timed Out / Blocked.
 - Add tooling for **autonomous PR management**: open one PR per task, wait for
@@ -52,7 +52,7 @@ security, and must fail closed when the scope of a change is unknown.
 - Add a **nightly Full CI** and a weekly maintenance review checklist.
 - Record known platform constraints as blockers and verified live state: the
   repository is now public with a `Protect Main Branch` ruleset enforcing PR
-  required, the `quality-gate` check, strict up-to-date, squash-only, linear
+  required, the `tests-passed` check, strict up-to-date, squash-only, linear
   history, and no bypass; native GitHub Auto-Merge stays disabled
   (`allow_auto_merge: false`) so automatic merge runs through a default-branch
   `workflow_run` workflow (GitHub does not fire `check_suite` triggers for
@@ -77,9 +77,9 @@ security, and must fail closed when the scope of a change is unknown.
 - `ci/risk-classification`: Deterministic, content-aware mapping of a change to a
   risk level and required quality gates, including fail-closed defaults and
   tamper detection for delivery-policy files.
-- `ci/adaptive-quality-gates`: Risk-selected quality gates, local pre-PR gates,
+- `ci/adaptive-tests-passeds`: Risk-selected quality gates, local pre-PR gates,
   targeted E2E/visual QA selection, artifact reuse, and reporting truthfulness.
-- `ci/quality-gate-aggregation`: One required `quality-gate` status that verifies
+- `ci/tests-passed-aggregation`: One required `tests-passed` status that verifies
   classification, matrix execution, and per-job outcomes without treating skips
   as passes.
 - `ci/autonomous-pr-delivery`: Autonomous Pull Request lifecycle, bounded

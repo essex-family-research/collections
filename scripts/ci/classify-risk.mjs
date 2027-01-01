@@ -8,7 +8,7 @@
  *     [--all-gates] [--fixture tests/fixtures/diff/x.json]
  *
  * Exit codes: 0 = classification produced; 1 = classifier error (fail closed,
- * the quality-gate aggregator blocks merge on missing/invalid output).
+ * the tests-passed aggregator blocks merge on missing/invalid output).
  *
  * Flags:
  *   --base/--head    refs to diff (three-dot = merge-base semantics, so only
@@ -214,6 +214,10 @@ function writeGithubOutputs(result) {
     deterministicLevel: result.deterministicLevel,
     gates: result.gates,
     scopes: result.scopes,
+    aiLevel: result.aiLevel,
+    diffFiles: result.diffFiles,
+    fullCiSuite: result.fullCiSuite,
+    allGatesForced: result.allGatesForced,
   });
   const lines = [
     `risk_level=${result.riskLevel}`,
@@ -270,6 +274,7 @@ function main() {
 
     if (args.allGates) {
       for (const key of GATE_KEYS) result.gates[key] = true;
+      result.allGatesForced = true;
       result.scopes = { e2e: "full", unit: "full", e2eGrep: null };
       result.fullCiSuite = true;
       result.reasons.push({

@@ -2,24 +2,24 @@
 
 ## Purpose
 
-Provide one always-executed, fail-closed `quality-gate` status that proves the
+Provide one always-executed, fail-closed `tests-passed` status that proves the
 risk classification and every required quality job actually succeeded for the
 exact commit proposed for merge.
 
 ## ADDED Requirements
 
-### Requirement: Single required quality-gate status
-A status check named `quality-gate` SHALL be emitted for every Pull Request to
+### Requirement: Single required tests-passed status
+A status check named `tests-passed` SHALL be emitted for every Pull Request to
 `main` and SHALL be the decision point for whether the Pull Request is eligible
 to auto-merge. It MUST execute even when some jobs are legitimately skipped.
 
-#### Scenario: quality-gate runs for every PR
+#### Scenario: tests-passed runs for every PR
 - **WHEN** any Pull Request targets `main`, including docs or CSS-only changes
-- **THEN** the `quality-gate` check is created and reaches a pass or fail conclusion
+- **THEN** the `tests-passed` check is created and reaches a pass or fail conclusion
 
-#### Scenario: Skipped jobs do not suppress quality-gate
+#### Scenario: Skipped jobs do not suppress tests-passed
 - **WHEN** a non-required job is skipped by the adaptive matrix
-- **THEN** `quality-gate` still runs and evaluates the required matrix
+- **THEN** `tests-passed` still runs and evaluates the required matrix
 
 ### Requirement: Verify classification and matrix completion
 The aggregator SHALL verify that risk classification completed, the test matrix
@@ -28,15 +28,15 @@ job was cancelled, timed out, or skipped unexpectedly.
 
 #### Scenario: All required jobs succeed
 - **WHEN** every job required by the matrix completes successfully
-- **THEN** `quality-gate` reports success
+- **THEN** `tests-passed` reports success
 
 #### Scenario: Required job cancelled
 - **WHEN** a required job is cancelled
-- **THEN** `quality-gate` reports failure
+- **THEN** `tests-passed` reports failure
 
 #### Scenario: Required job timed out
 - **WHEN** a required job times out
-- **THEN** `quality-gate` reports failure
+- **THEN** `tests-passed` reports failure
 
 ### Requirement: Distinguish outcome states and skip semantics
 The aggregator SHALL distinguish Passed, Failed, Not Required, Skipped
@@ -46,24 +46,24 @@ legitimately excluded.
 
 #### Scenario: Unexpected skip fails the gate
 - **WHEN** a job that the matrix marks required reports skipped
-- **THEN** `quality-gate` fails with a Skipped Unexpectedly reason
+- **THEN** `tests-passed` fails with a Skipped Unexpectedly reason
 
 #### Scenario: Legitimate not-required job is ignored
 - **WHEN** a job not in the required matrix is skipped
-- **THEN** `quality-gate` treats it as Not Required, not as failure
+- **THEN** `tests-passed` treats it as Not Required, not as failure
 
 ### Requirement: Fail closed on classifier or aggregator failure
 If the classifier fails, the matrix cannot be determined, or the aggregator
-itself errors, the `quality-gate` MUST fail and merge MUST be blocked.
+itself errors, the `tests-passed` MUST fail and merge MUST be blocked.
 `continue-on-error` MUST NOT hide failures of required gates.
 
 #### Scenario: Classifier error blocks merge
 - **WHEN** the classification job fails or its output is missing
-- **THEN** `quality-gate` fails and the Pull Request is not mergeable
+- **THEN** `tests-passed` fails and the Pull Request is not mergeable
 
 #### Scenario: Aggregator error blocks merge
 - **WHEN** the aggregation step throws or cannot read required job results
-- **THEN** `quality-gate` fails and the Pull Request is not mergeable
+- **THEN** `tests-passed` fails and the Pull Request is not mergeable
 
 ### Requirement: Resist matrix and gate tampering
 The aggregation design SHALL prevent a coding agent from unilaterally changing

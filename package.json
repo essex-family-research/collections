@@ -20,7 +20,7 @@
     "bundle:validate": "cf deploy --prebuilt --dry-run",
     "ci:classify": "node scripts/ci/classify-risk.mjs",
     "ci:policy": "node scripts/ci/policy-integrity.mjs",
-    "ci:aggregate": "node scripts/ci/aggregate-quality-gate.mjs",
+    "ci:aggregate": "node scripts/ci/aggregate-test-results.mjs",
     "ci:verify-production": "node scripts/ci/verify-production.mjs",
     "ci:rollback": "node scripts/ci/rollback.mjs",
     "ci:merge": "node scripts/ci/merge-pr.mjs",
