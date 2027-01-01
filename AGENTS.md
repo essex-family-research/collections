@@ -8,8 +8,11 @@
   against the official release manifest. Never edit generated artifacts or the
   lock by hand; update through the canonical `essexfr-design-system` export
   process in a separate PR.
-- Phase 1 pins/checks only: no Maps/Wills UI is switched to shared
-  Menubar/Footer or editorial CSS until owner-approved Phase 2+.
+- Phase 1 added the design-system pin/check. Phase 2 adopts the shared
+  Menubar/Footer and canonical navigation on `/maps` and `/wills` via the
+  thin consumer adapter (`src/lib/chrome.ts` + `src/components/Menubar.astro`);
+  editorial CSS remains Phase 3+ until owner-approved. Do not reintroduce
+  local Menubar/Footer markup, CSS, navigation or behaviour.
 
 ## Development
 

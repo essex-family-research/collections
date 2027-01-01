@@ -25,8 +25,10 @@ context: |
     docs/design-system-pin.md (generated under src/generated/design-system/ with
     design-system.lock.json). Run `npm run design-system:check`; CI also verifies
     the official release manifest. Never edit generated artifacts or the lock by
-    hand. Phase 1 adds pins/checks only: no UI adoption, auth/database, DNS,
-    routing or production change.
+    hand. Phase 1 added pins/checks; Phase 2 adopts the shared Menubar/Footer
+    and canonical navigation on `/maps` and `/wills` through the pinned
+    artifacts, while editorial CSS remains Phase 3+. Chrome adoption makes no
+    auth/database, DNS, routing or production change.
 
 rules:
   proposal:

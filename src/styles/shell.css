@@ -1,0 +1,116 @@
+/*
+ * Collections page-shell + breadcrumb layout standard for the shared
+ * Menubar/Footer (pinned design system). Bar, mega panel, footer appearance
+ * and behaviour come from src/generated/design-system/**; this file keeps
+ * only the collection pages' 1280/22/16 shell, breadcrumb, and the small
+ * integration rules the canonical stylesheet expects a host to supply.
+ *
+ * Spacing standard (Michael's clarification, overrides older per-page
+ * values): page-shell container max-width 1280px, side padding 22px
+ * desktop / 16px <=760px, top spacing 22px below the 52px fixed bar
+ * (breadcrumb top y=74px desktop, y=68px <=760px), bottom page padding
+ * 22px / 16px. At 1440px the side margin to shell content is
+ * (1440-1280)/2+22 = 102px on both pages.
+ */
+
+/* Host pages do not share the static-page global `* { box-sizing }` reset;
+   the canonical bar/footer must compute their box sizes the same way. */
+.site-header,
+.site-header *,
+.site-header *::before,
+.site-header *::after,
+.efr-footer,
+.efr-footer *,
+.efr-footer *::before,
+.efr-footer *::after {
+  box-sizing: border-box;
+}
+
+/* --------------------------- shared page shell ---------------------------- */
+
+.page-shell {
+  box-sizing: border-box;
+  max-width: 1280px;
+  margin: 0 auto;
+  padding: 22px 22px 0;
+}
+
+@media (max-width: 760px) {
+  .page-shell {
+    padding: 16px 16px 0;
+  }
+}
+
+/* Breadcrumb: Home > Collections > Wills|Maps — quiet gray, left aligned. */
+.breadcrumb {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.4;
+  color: #6e6e73;
+}
+
+.breadcrumb a {
+  color: #6e6e73;
+  text-decoration: none;
+}
+
+.breadcrumb a:hover {
+  color: #9d1628;
+}
+
+.bc-sep {
+  color: #86868b;
+}
+
+.breadcrumb [aria-current="page"] {
+  color: #1d1d1f;
+  font-weight: 500;
+}
+
+/* --------------------------- page behind integration ---------------------- */
+
+/* On collections the breadcrumb sits above <main> inside .page-behind, so
+   the wrapper carries the fixed-bar offset. The canonical
+   `.site-header + .page-behind main` rule assumes main starts at the top of
+   the page (static-page); neutralise its padding here so the breadcrumb,
+   hero and results keep their exact Wills/Maps positions. */
+.site-header + .page-behind {
+  padding-top: var(--efr-menubar-height, 52px);
+}
+
+.site-header + .page-behind main.m-main,
+.site-header + .page-behind main.w-main {
+  padding-top: 0;
+}
+
+.site-header + .page-behind main.w-main {
+  padding-bottom: 0;
+}
+
+/* The open mega scales .page-behind to 1.04; clip horizontal overflow at
+   both html and body while a panel is open (the canonical behaviour adds
+   `menu-open` to body only). */
+html:has(body.menu-open),
+body.menu-open {
+  overflow-x: hidden;
+  overflow-x: clip;
+}
+
+/* Short landscape viewports: keep every panel link reachable. */
+.site-header .mega {
+  max-height: calc(100dvh - var(--efr-menubar-height, 52px));
+  overflow-y: auto;
+}
+
+/* Reduced motion: the panel slide/fade and the page-behind blur/scale jump
+   straight to their open/closed state. */
+@media (prefers-reduced-motion: reduce) {
+  body .site-header .mega,
+  body .site-header + .page-behind {
+    transition: none;
+  }
+}

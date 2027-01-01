@@ -968,35 +968,6 @@ select {
   font-variant-numeric: tabular-nums;
 }
 
-/* --------------------------------- footer --------------------------------- */
-
-.w-footer {
-  border-top: 1px solid var(--line-soft);
-  background: var(--surface);
-}
-
-.w-footer-inner {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem;
-  /* Shell standard (menubar v11): 1280px container, 22px sides and
-     22px bottom page padding (16px <=760px). */
-  box-sizing: border-box;
-  max-width: 1280px;
-  margin: 0 auto;
-  padding: 1.5rem 22px 22px;
-  font-size: 13px;
-  color: var(--ink-3);
-}
-
-@media (max-width: 760px) {
-  .w-footer-inner {
-    padding: 1.5rem 16px 16px;
-  }
-}
-
 /* ------------------------------- detail dialog ---------------------------- */
 
 .w-detail {
