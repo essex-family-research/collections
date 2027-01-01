@@ -16,7 +16,7 @@
     "scripts/ci/merge-pr.mjs": "d1d6beadb94f28e7180e8158af7d5dc3351cce6913df26f76a4886ad82608e48",
     "scripts/ci/paginate.mjs": "bb08717225134d5f3993c0bdbeefeb83b2d2355221e4ae9371d97b4a981ac51f",
     "scripts/ci/policy-integrity.mjs": "3d8b9f302d0335650a73e37d13b6cb7bf78991bd59812d9f251565eeb239afcc",
-    "scripts/ci/risk-engine.mjs": "62187dd9e8577aed48260f563f830759adbf9daafc806b3fb4d5f2b7bfd29a41",
+    "scripts/ci/risk-engine.mjs": "4f8cf7b30f84829b7abc6d646fb9ccc1e78f59bd3b34b7ec801a2de2e3726f44",
     "scripts/ci/rollback-engine.mjs": "77e141437fd16c82e53450f5976f09035b00e34eb125c8bcfa38bc33b851fa28",
     "scripts/ci/rollback.mjs": "8f0036446287135a9eac1f1e694bd452d7d6d23e503d085af156089c59366eb4",
     "scripts/ci/security-scan.mjs": "58653719cfa6e442bf04633f5d0353d3965c863b90c0ab220a1e8b8ce9bb9ad2",
