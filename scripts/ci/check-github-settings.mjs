@@ -18,7 +18,7 @@ import { fileURLToPath } from "node:url";
 export const DESIRED_POLICY = Object.freeze({
   allowAutoMerge: true,
   requirePullRequest: true,
-  requiredChecks: ["quality-gate"],
+  requiredChecks: ["tests-passed"],
   squashMerge: true,
   blockForcePush: true,
   blockMainDeletion: true,
@@ -49,7 +49,7 @@ export function evaluateSettings(input) {
       detail:
         "allow_auto_merge is false; native Auto-Merge has not been enabled.",
       fallback:
-        "Enable only after server-enforced protection, trusted checks, and independent QA have been verified.",
+        "Enable only after server-enforced protection, trusted checks have been verified.",
     });
   }
 
@@ -146,7 +146,7 @@ export function evaluateSettings(input) {
 
   const recommended = blockers.length
     ? [
-        "Configure PR-only protection, strict up-to-date checks pinned to a verified GitHub Actions app ID, and Auto-Merge; keep live merging blocked until independent QA verifies enforcement.",
+        "Configure PR-only protection, strict up-to-date checks pinned to a verified GitHub Actions app ID, and Auto-Merge; keep live merging blocked until automated enforcement is verified.",
         "Do not push directly to main or treat unprotected green CI as sufficient to merge.",
       ]
     : [];

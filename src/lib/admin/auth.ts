@@ -20,8 +20,14 @@
  *   on the platform (same shared value, different env names).
  *   x-essex-admin-signature: base64url(HMAC-SHA256(secret, `v1.<assertion>`))
  * Secret env: COLLECTIONS_ADMIN_ASSERTION_SECRET (never committed/logged).
- * Studio call: env.STUDIO service binding fetch, else STUDIO_AUTHORIZE_URL
- * with header x-essex-service-credential: STUDIO_SERVICE_CREDENTIAL.
+ * Studio call: env.STUDIO service binding fetch, else STUDIO_AUTHORIZE_URL;
+ * BOTH paths send header x-internal-secret: STUDIO_SERVICE_CREDENTIAL
+ * (value parity: STUDIO_SERVICE_CREDENTIAL here == INTERNAL_BINDING_SECRET
+ * on studio — same shared value, different env names; rotate together).
+ * The header is required even with a service binding because a binding
+ * carries no caller identity; studio rejects a missing/short secret on
+ * every /api/* with 503, so an absent/short credential here fails closed
+ * before any fetch.
  */
 import {
   ADMIN_ACTIONS, dependencyUnavailable, forbidden, isUuid, unauthenticated,
@@ -144,28 +150,33 @@ export async function verifyAdminActor(
   return { ...actor, grant: result.role, grantVersion: result.grantVersion };
 }
 
+/** Minimum accepted STUDIO_SERVICE_CREDENTIAL length (fail-closed floor). */
+const MIN_SERVICE_CREDENTIAL_LENGTH = 16;
+
 /** Default studio authorize caller from env (service binding or URL+credential). */
 export function studioAuthorizer(env: Record<string, unknown>) {
   return async (actor: AdminActor, action: AdminAction): Promise<AuthorizeResult> => {
+    // Fail closed BEFORE any fetch: studio requires header x-internal-secret
+    // on every /api/* (missing/short secret => 503 there), so an absent or
+    // short credential must never trigger a request on either path.
+    const credential = env.STUDIO_SERVICE_CREDENTIAL;
+    if (typeof credential !== "string" || credential.length < MIN_SERVICE_CREDENTIAL_LENGTH)
+      throw new Error("studio authorize not configured");
     const body = JSON.stringify({
       assertionId: actor.assertionId, actorKind: actor.actorKind,
       actorId: actor.actorId, requiredAction: action,
     });
     const init: RequestInit = {
       method: "POST", body,
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", "x-internal-secret": credential },
       signal: AbortSignal.timeout(3000),
     };
     let response: Response;
     const binding = env.STUDIO as { fetch?: (url: string, init: RequestInit) => Promise<Response> } | undefined;
     if (binding && typeof binding.fetch === "function") {
       response = await binding.fetch("https://studio.internal/api/admin/authorize", init);
-    } else if (typeof env.STUDIO_AUTHORIZE_URL === "string" && env.STUDIO_AUTHORIZE_URL &&
-               typeof env.STUDIO_SERVICE_CREDENTIAL === "string" && env.STUDIO_SERVICE_CREDENTIAL) {
-      response = await fetch(env.STUDIO_AUTHORIZE_URL, {
-        ...init,
-        headers: { "Content-Type": "application/json", "x-essex-service-credential": env.STUDIO_SERVICE_CREDENTIAL },
-      });
+    } else if (typeof env.STUDIO_AUTHORIZE_URL === "string" && env.STUDIO_AUTHORIZE_URL) {
+      response = await fetch(env.STUDIO_AUTHORIZE_URL, init);
     } else {
       throw new Error("studio authorize not configured");
     }

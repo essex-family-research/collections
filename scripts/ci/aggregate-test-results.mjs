@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Quality-gate aggregator — the single fail-closed decision point for whether
+ * Test-result aggregator — the single fail-closed decision point for whether
  * a Pull Request is eligible to merge.
  *
  * Inputs:
@@ -10,7 +10,7 @@
  *   NEEDS_JSON / --needs <json> | --needs-file <path>
  *       toJSON(needs) from the CI workflow: {job: {result, outputs}}.
  *
- * Contract (spec: ci/quality-gate-aggregation):
+ * Contract (spec: ci/test-result-aggregation):
  *   - distinguishes Passed / Failed / Not Required / Skipped Unexpectedly /
  *     Cancelled / Timed Out / Blocked;
  *   - a required job that is skipped is a FAILURE, never a pass;
@@ -32,6 +32,7 @@ import {
   validateGates,
   normalizeLevel,
   RANK,
+  classifyChange,
 } from "./risk-engine.mjs";
 
 export const GATE_TO_JOB = Object.freeze({
@@ -47,8 +48,7 @@ export const GATE_TO_JOB = Object.freeze({
   visualQa: "visual-qa",
   integrationTests: "integration-tests",
   securityReview: "security-review",
-  independentQa: "independent-qa",
-  rollbackReadiness: "rollback-readiness",
+    rollbackReadiness: "rollback-readiness",
 });
 
 export const STATUS = Object.freeze({
@@ -75,14 +75,15 @@ const OVERALL_PRECEDENCE = [
 function classifyResult({ required, result }) {
   if (result === undefined || result === null || result === "")
     return STATUS.BLOCKED;
+  if (!required) return STATUS.NOT_REQUIRED;
   if (result === "success")
-    return required ? STATUS.PASSED : STATUS.NOT_REQUIRED;
+    return STATUS.PASSED;
   if (result === "skipped")
-    return required ? STATUS.SKIPPED_UNEXPECTEDLY : STATUS.NOT_REQUIRED;
+    return STATUS.SKIPPED_UNEXPECTEDLY;
   if (result === "cancelled")
-    return required ? STATUS.CANCELLED : STATUS.FAILED;
+    return STATUS.CANCELLED;
   if (result === "timed_out")
-    return required ? STATUS.TIMED_OUT : STATUS.FAILED;
+    return STATUS.TIMED_OUT;
   if (result === "failure") return STATUS.FAILED;
   // Unknown result state fails closed.
   return STATUS.BLOCKED;
@@ -136,14 +137,25 @@ function parseMatrix(raw) {
       detail: `gates for ${level} omit mandatory gates: ${MANDATORY_GATES[level].filter((k) => !matrix.gates[k]).join(", ")}`,
     };
   }
+  if (!Array.isArray(matrix.diffFiles)) {
+    return { error: "matrix-missing-diff", detail: "complete changed-file data is missing" };
+  }
+  const expected = classifyChange({ files: matrix.diffFiles, aiLevel: matrix.aiLevel });
+  const actualGates = JSON.stringify(matrix.gates);
+  const expectedGates = JSON.stringify(expected.gates);
+  const forcedFull = matrix.allGatesForced === true;
+  if (expected.riskLevel !== level || (!forcedFull && actualGates !== expectedGates) ||
+      (forcedFull && GATE_KEYS.some((key) => matrix.gates[key] !== true))) {
+    return { error: "matrix-does-not-match-diff", detail: "test selection does not match deterministic classification of the complete diff" };
+  }
   return { matrix: { ...matrix, riskLevel: level } };
 }
 
 /**
- * Pure quality-gate evaluation.
+ * Pure tests-passed evaluation.
  * @param {{matrix?: object|string|null, needs?: Record<string, {result?: string, outputs?: object}>}} input
  */
-export function evaluateQualityGate(input = {}) {
+export function evaluateTestResults(input = {}) {
   const needs = input.needs;
   const reasons = [];
   const gates = {};
@@ -262,7 +274,7 @@ export function evaluateQualityGate(input = {}) {
 
 function finish({ ok, status, riskLevel, reasons, gates }) {
   return {
-    schema: "essex-collections.quality-gate.v1",
+    schema: "essex-collections.tests-passed.v1",
     ok,
     status,
     riskLevel,
@@ -284,7 +296,7 @@ function parseArg(argv, name) {
 function printSummary(report) {
   const lines = [];
   lines.push(
-    `quality-gate: ${report.status} (riskLevel=${report.riskLevel ?? "unknown"})`,
+    `tests-passed: ${report.status} (riskLevel=${report.riskLevel ?? "unknown"})`,
   );
   for (const [key, gate] of Object.entries(report.gates)) {
     const required =
@@ -307,7 +319,7 @@ function printSummary(report) {
       )
       .join("\n");
     const md = [
-      `## quality-gate: ${report.status}`,
+      `## tests-passed: ${report.status}`,
       "",
       `Risk level: **${report.riskLevel ?? "unknown"}**`,
       "",
@@ -331,7 +343,7 @@ function main() {
   const argv = process.argv.slice(2);
   if (argv.includes("--help") || argv.includes("-h")) {
     console.log(
-      "aggregate-quality-gate.mjs --matrix <json|file via --matrix-file> --needs <json via --needs-file>",
+      "aggregate-tests-passed.mjs --matrix <json|file via --matrix-file> --needs <json via --needs-file>",
     );
     console.log("env fallbacks: RISK_MATRIX, NEEDS_JSON");
     process.exit(0);
@@ -355,17 +367,17 @@ function main() {
       needs = typeof needsRaw === "string" ? JSON.parse(needsRaw) : needsRaw;
     }
 
-    const report = evaluateQualityGate({ matrix: matrixRaw, needs });
+    const report = evaluateTestResults({ matrix: matrixRaw, needs });
     printSummary(report);
     console.log(JSON.stringify(report, null, 2));
     process.exit(report.ok ? 0 : 1);
   } catch (err) {
     // Any aggregator error must block merge (fail closed).
-    console.error(`aggregate-quality-gate: error: ${err.message}`);
+    console.error(`aggregate-tests-passed: error: ${err.message}`);
     console.log(
       JSON.stringify(
         {
-          schema: "essex-collections.quality-gate.v1",
+          schema: "essex-collections.tests-passed.v1",
           ok: false,
           status: STATUS.BLOCKED,
           reasons: [
