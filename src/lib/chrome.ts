@@ -36,6 +36,32 @@ const AUTH_BASE = {
 
 const MEMBER_DISPLAY_LABEL = "Signed in";
 
+/**
+ * Same-domain namespace (openspec/changes/same-domain-collections-namespace):
+ * every browser-visible asset lives under /collections/* so www routing never
+ * depends on root paths owned by static-page. The pinned canonical config
+ * references the logo files at root; rewrite only those asset attributes in
+ * the rendered output (generated artifacts stay byte-identical).
+ */
+const CANONICAL_LOGO_ASSETS = [
+  "/wood-logo-288.webp",
+  "/wood-logo-144.webp",
+  "/logo-wood.svg",
+] as const;
+
+export function namespaceCollectionAssets(html: string): string {
+  let out = html;
+  for (const asset of CANONICAL_LOGO_ASSETS) {
+    const namespaced = `/collections${asset}`;
+    out = out
+      .replaceAll(`"${asset}"`, `"${namespaced}"`)
+      .replaceAll(`"${asset} `, `"${namespaced} `)
+      .replaceAll(`, ${asset} `, `, ${namespaced} `)
+      .replaceAll(`, ${asset}"`, `, ${namespaced}"`);
+  }
+  return out;
+}
+
 /** Path used inside the shared menubar/footer config (no trailing slash). */
 function normalizedPath(pathname: string): string {
   const raw = String(pathname ?? "").split(/[?#]/)[0] ?? "/";
@@ -99,12 +125,12 @@ export function renderCollectionsMenubar({ pathname, member }: CollectionsMenuba
     session,
     auth: collectionAuth(returnTo),
   });
-  return markCollectionCurrent(html, key);
+  return namespaceCollectionAssets(markCollectionCurrent(html, key));
 }
 
 /** Canonical rendered Footer markup from the pinned design system config. */
 export function renderCollectionsFooter(): string {
-  return renderFooter({});
+  return namespaceCollectionAssets(renderFooter({}));
 }
 
 export { footerCss, menubarCss, menubarScript };

@@ -1,6 +1,6 @@
 ---
 // Maps catalogue + viewer (task 3.8). Layout/controls follow the
-// docs/Maps.tar.gz mockup; data comes from GET /api/public/maps.
+// docs/Maps.tar.gz mockup; data comes from GET /collections/api/public/maps.
 // SSR only to embed a member hint from a verified identity signature
 // (no nonce claim here — single-use claim stays on the API routes,
 // which re-verify and fail closed). Guests get metadata + blurred
@@ -59,11 +59,16 @@ const I = {
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-    <link rel="icon" href="/favicon.ico" />
+    <link rel="icon" type="image/svg+xml" href="/collections/favicon.svg" />
+    <link rel="icon" href="/collections/favicon.ico" />
     <meta name="generator" content={Astro.generator} />
     <title>Maps — Essex Family Research</title>
     <meta name="description" content="Search historic maps of Essex towns, parishes and places. Members can view and download the originals." />
+    <link rel="canonical" href="https://www.essexfamilyresearch.org/maps/" />
+    <meta property="og:url" content="https://www.essexfamilyresearch.org/maps/" />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="Maps — Essex Family Research" />
+    <meta property="og:description" content="Search historic maps of Essex towns, parishes and places. Members can view and download the originals." />
     <style is:global set:html={menubarCss} />
     <style is:global set:html={footerCss} />
   </head>

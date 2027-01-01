@@ -33,8 +33,9 @@ focus/Escape/inert, session hook) and keeps two sources of truth.
   adding the shared Footer to Maps), and emit the canonical
   `menubar-behaviour` script after `.page-behind`.
 - `src/styles/wills.css`: local `.w-footer` styles removed.
-- `public/`: add the canonical logo assets referenced by the shared chrome
-  (`wood-logo-288.webp`, `wood-logo-144.webp`, `logo-wood.svg`).
+- `public/collections/`: add the canonical logo assets referenced by the
+  shared chrome (`wood-logo-288.webp`, `wood-logo-144.webp`, `logo-wood.svg`);
+  `chrome.ts` serves them under `/collections/*`.
 - Tests: update `tests/e2e/menubar.spec.ts` intentionally for canonical
   markup/links/mobile panel and add canonical adoption assertions; add
   `tests/unit/chrome-adoption.test.mjs` proving generated renderers/config

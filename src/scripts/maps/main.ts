@@ -1,10 +1,13 @@
 /**
  * Maps catalogue + full-screen viewer (task 3.8).
  * Layout/controls follow docs/Maps.tar.gz mockup App.tsx; data is the real
- * public DTO from GET /api/public/maps. Guests see published metadata and a
+ * public DTO from GET /collections/api/public/maps (browser same-domain
+ * namespace; the legacy root-API route stays for service bindings). Guests
+ * see published metadata and a
  * rights-evidenced blurred preview or a placeholder; View/Download invite
  * Community sign-in and return to the exact record. Members load the
- * original only through the member-gated /api/maps/{id}/image route.
+ * original only through the member-gated /collections/api/maps/{id}/image
+ * route.
  */
 
 export interface PublicMap {
@@ -47,6 +50,8 @@ export function centuryLabel(date: string | null): string | null {
   return `${c}${suffix} century`;
 }
 export function signInUrl(mapId: string, action: "view" | "download"): string {
+  // Auth ticket contract unchanged: returnTo stays the bare /maps path;
+  // the canonical 308 (/maps -> /maps/) preserves the query on the way back.
   const returnTo = `/maps?map=${encodeURIComponent(mapId)}&action=${action}`;
   return `/sign-in?returnTo=${encodeURIComponent(returnTo)}`;
 }
@@ -63,9 +68,9 @@ function placeholderHtml(): string {
   return `<span class="m-placeholder">${placeholderSvg}<span>Sign in to view this map</span></span>`;
 }
 function thumbHtml(m: PublicMap): string {
-  if (member) return `<img data-thumb src="/api/maps/${encodeURIComponent(m.id)}/image" alt="${esc(m.title)}" loading="lazy">`;
+  if (member) return `<img data-thumb src="/collections/api/maps/${encodeURIComponent(m.id)}/image" alt="${esc(m.title)}" loading="lazy">`;
   if (m.preview === "BLURRED")
-    return `<img data-thumb src="/api/public/maps/${encodeURIComponent(m.id)}/blurred-preview" alt="${esc(m.title)}" loading="lazy">`;
+    return `<img data-thumb src="/collections/api/public/maps/${encodeURIComponent(m.id)}/blurred-preview" alt="${esc(m.title)}" loading="lazy">`;
   return placeholderHtml();
 }
 function metaLine(m: PublicMap): string {
@@ -161,7 +166,7 @@ function paintViewer() {
   $("#viewer-title").textContent = m.title;
   $("#viewer-subtitle").textContent = metaLine(m);
   const img = $<HTMLImageElement>("#viewer-img");
-  const src = `/api/maps/${encodeURIComponent(m.id)}/image`;
+  const src = `/collections/api/maps/${encodeURIComponent(m.id)}/image`;
   if (img.getAttribute("src") !== src) img.src = src;
   img.alt = m.title;
   const fields: [string, string | null][] = [
@@ -241,7 +246,7 @@ function rotateBy(deg: number) {
 function downloadMap(m: PublicMap) {
   if (m.downloadRights !== "MEMBERS_DOWNLOAD") return;
   const a = document.createElement("a");
-  a.href = `/api/maps/${encodeURIComponent(m.id)}/download`;
+  a.href = `/collections/api/maps/${encodeURIComponent(m.id)}/download`;
   if (m.fileName) a.download = m.fileName;
   document.body.appendChild(a);
   a.click();
@@ -380,8 +385,8 @@ async function load() {
     let cursor: string | null = null;
     for (let page = 0; page < 50; page++) {
       const url = cursor
-        ? `/api/public/maps?limit=100&cursor=${encodeURIComponent(cursor)}`
-        : "/api/public/maps?limit=100";
+        ? `/collections/api/public/maps?limit=100&cursor=${encodeURIComponent(cursor)}`
+        : "/collections/api/public/maps?limit=100";
       const res = await fetch(url, { headers: { accept: "application/json" } });
       if (!res.ok) throw new Error(String(res.status));
       const body = await res.json() as { items: PublicMap[]; nextCursor: string | null };

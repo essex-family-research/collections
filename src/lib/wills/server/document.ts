@@ -70,7 +70,8 @@ export interface DocumentDeps {
   claimNonce?: NonceClaim;
   /** Injected R2-like bucket (skips `env.ARCHIVES`). */
   r2?: R2Like | null;
-  /** Will ID; defaults to the `/api/wills/{id}/pdf` path segment. */
+  /** Will ID; defaults to the `/api/wills/{id}/pdf` or
+   * `/collections/api/wills/{id}/pdf` path segment. */
   id?: string;
   now?: number;
   /** Structured audit sink; defaults to `console.info`. */
@@ -223,8 +224,10 @@ function etagMatches(header: string, etag: string): boolean {
 function willIdFromRequest(request: Request, override?: string): string | null {
   if (override !== undefined) return override;
   try {
+    // Both browser namespaces: legacy /api/wills/{id}/pdf (service
+    // bindings/platform) and same-domain /collections/api/wills/{id}/pdf.
     const match = new URL(request.url).pathname.match(
-      /\/api\/wills\/([^/]+)\/pdf\/?$/,
+      /(?:\/collections)?\/api\/wills\/([^/]+)\/pdf\/?$/,
     );
     return match ? match[1] : null;
   } catch {

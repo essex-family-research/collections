@@ -87,7 +87,7 @@ test("guest menubar is the canonical renderer plus collection current-state deco
     auth: WITNESS_AUTH,
   });
   const html = chrome.renderCollectionsMenubar({ pathname: "/wills", member: false });
-  assert.equal(html, chrome.markCollectionCurrent(canonical, "wills"));
+  assert.equal(html, chrome.namespaceCollectionAssets(chrome.markCollectionCurrent(canonical, "wills")));
 
   assert.equal((html.match(/<header/g) ?? []).length, 1);
   assert.ok(!html.includes("<footer"));
@@ -95,9 +95,10 @@ test("guest menubar is the canonical renderer plus collection current-state deco
   assert.ok(html.includes('data-menubar-session="guest"'));
   assert.ok(html.includes('data-session-state="guest"'));
   assert.ok(html.includes('nav aria-label="Main"'));
-  // Canonical brand assets.
-  assert.ok(html.includes('src="/wood-logo-288.webp"'));
-  assert.ok(html.includes('/wood-logo-144.webp 144w'));
+  // Canonical brand assets, served from the same-domain /collections/ namespace.
+  assert.ok(html.includes('src="/collections/wood-logo-288.webp"'));
+  assert.ok(html.includes('/collections/wood-logo-144.webp 144w, /collections/wood-logo-288.webp 288w'));
+  assert.ok(!html.includes('src="/wood-logo-288.webp"'));
   // Canonical primary + mega navigation.
   for (const href of [
     'href="/"',
@@ -158,7 +159,7 @@ test("member session keeps real authenticated state honestly (no fabricated name
     session: { state: "authenticated", name: "Signed in" },
     auth: WITNESS_AUTH,
   });
-  assert.equal(html, chrome.markCollectionCurrent(canonical, "wills"));
+  assert.equal(html, chrome.namespaceCollectionAssets(chrome.markCollectionCurrent(canonical, "wills")));
 
   assert.ok(html.includes('data-session-state="authenticated"'));
   assert.ok(html.includes("&quot;logged&quot;:true"));
@@ -179,7 +180,9 @@ test("member session keeps real authenticated state honestly (no fabricated name
 
 test("Footer, CSS and behaviour are the canonical generated artifacts", () => {
   const footer = chrome.renderCollectionsFooter();
-  assert.equal(footer, renderFooter({}));
+  assert.equal(footer, chrome.namespaceCollectionAssets(renderFooter({})));
+  assert.ok(footer.includes('src="/collections/logo-wood.svg"'));
+  assert.ok(!footer.includes('src="/logo-wood.svg"'));
   assert.equal(chrome.footerCss, footerCss);
   assert.equal(chrome.menubarCss, menubarCss);
   assert.equal(chrome.menubarScript, menubarScript);
@@ -203,13 +206,13 @@ test("Footer, CSS and behaviour are the canonical generated artifacts", () => {
 });
 
 test("canonical public logo assets exist for the shared Menubar/Footer", () => {
-  for (const rel of ["public/wood-logo-288.webp", "public/wood-logo-144.webp", "public/logo-wood.svg"]) {
+  for (const rel of ["public/collections/wood-logo-288.webp", "public/collections/wood-logo-144.webp", "public/collections/logo-wood.svg"]) {
     const path = join(ROOT, rel);
     assert.ok(existsSync(path), `${rel} missing`);
     assert.ok(statSync(path).size > 0, `${rel} empty`);
   }
-  assert.ok(readFileSync(join(ROOT, "public/wood-logo-288.webp")).subarray(0, 4).toString("ascii") === "RIFF");
-  assert.ok(read("public/logo-wood.svg").includes("<svg"));
+  assert.ok(readFileSync(join(ROOT, "public/collections/wood-logo-288.webp")).subarray(0, 4).toString("ascii") === "RIFF");
+  assert.ok(read("public/collections/logo-wood.svg").includes("<svg"));
 });
 
 test("maps and wills pages mount the shared styles, script and footer exactly once", () => {

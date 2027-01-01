@@ -261,6 +261,21 @@ test("invalid UUID => 400 before lookup", async () => {
   assert.equal(db.queries.length, 0);
 });
 
+test("same-domain namespace path /collections/api/wills/{id}/pdf parses the id", async () => {
+  // No deps.id: the fallback regex must extract the Will ID from the
+  // namespaced browser path exactly as it does from the legacy path.
+  const { lines, audit } = collector();
+  const res = await handleDocument(
+    request(`/collections/api/wills/${WILL_ID}/pdf`),
+    fullEnv,
+    { db: fakeDb(), r2: fakeR2(), audit, now: NOW, rateKey: `ns-${Date.now()}` },
+  );
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get("Content-Type"), "application/pdf");
+  const last = JSON.parse(lines.at(-1));
+  assert.equal(last.willId, WILL_ID, "id must come from the namespaced path");
+});
+
 test("missing WILLS_MEDIA_DATABASE_URL or ARCHIVES binding => 503", async () => {
   const { WILLS_MEDIA_DATABASE_URL: _url, ...withoutDb } = fullEnv;
   const noDb = await handleDocument(request(`/api/wills/${WILL_ID}/pdf`), withoutDb, {

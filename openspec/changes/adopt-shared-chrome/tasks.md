@@ -14,9 +14,10 @@
   `menubarScript` in `/maps` and `/wills` (styles in head, header directly
   followed by `.page-behind`); verify by build and rendered HTML/style
   ordering inspection.
-- [x] 1.4 Add canonical public logo assets (`wood-logo-288.webp`,
-  `wood-logo-144.webp`, `logo-wood.svg`); verify by unit asset check and
-  E2E logo `naturalWidth > 0`.
+- [x] 1.4 Add canonical public logo assets under `public/collections/`
+  (`wood-logo-288.webp`, `wood-logo-144.webp`, `logo-wood.svg`) and rewrite
+  their rendered URLs to `/collections/*` in `chrome.ts`; verify by unit
+  asset check and E2E logo `naturalWidth > 0`.
 - [x] 2.1 Update `tests/e2e/menubar.spec.ts` intentionally for canonical
   markup/links/mobile panel and add canonical-adoption assertions
   (single header/footer, canonical nav/footer links, live generated CSS);

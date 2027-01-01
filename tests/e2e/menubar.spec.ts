@@ -153,9 +153,9 @@ test("@menubar canonical chrome: one shared header/footer from design-system art
 
     // Canonical brand logo assets (webp + srcset) exist and render.
     const logo = page.locator(".brand .logoImg");
-    expect(await logo.getAttribute("src")).toBe("/wood-logo-288.webp");
+    expect(await logo.getAttribute("src")).toBe("/collections/wood-logo-288.webp");
     expect(await logo.getAttribute("srcset")).toBe(
-      "/wood-logo-144.webp 144w, /wood-logo-288.webp 288w",
+      "/collections/wood-logo-144.webp 144w, /collections/wood-logo-288.webp 288w",
     );
     expect(
       await logo.evaluate((el) => (el as HTMLImageElement).complete && (el as HTMLImageElement).naturalWidth > 0),

@@ -43,7 +43,7 @@ targets; the canonical logo assets SHALL be publicly served.
 
 - **WHEN** the Collections mega or Footer is inspected
 - **THEN** it contains the canonical `/maps/` and `/wills/` links (plus the
-  configured external links) and the brand logo `/wood-logo-288.webp`
+  configured external links) and the brand logo `/collections/wood-logo-288.webp`
   renders
 
 ### Requirement: Honest guest and member state

@@ -77,5 +77,8 @@ transitions. Local bar/panel/footer appearance is not duplicated.
 `renderFooter` replaces the local Wills `.w-footer` and is added to Maps at
 the end of `.page-behind`. The canonical public logo assets
 (`wood-logo-288.webp`, `wood-logo-144.webp`, `logo-wood.svg`) are added to
-`public/` because the canonical markup references them; no dependency is
-added and generated artifacts stay byte-identical.
+`public/collections/` because the canonical markup references them, and the
+thin `chrome.ts` adapter rewrites those asset attributes to the same-domain
+`/collections/` namespace (`namespaceCollectionAssets`) so www routing never
+depends on root paths; no dependency is added and generated artifacts stay
+byte-identical.
