@@ -27,6 +27,14 @@ const loadFixture = (name) =>
     ),
   );
 
+test("CI passes classification through an artifact file and compact job results", () => {
+  const workflow = readFileSync(path.join(repoRoot, ".github/workflows/ci.yml"), "utf8");
+  assert.match(workflow, /name: Download classification artifact/);
+  assert.match(workflow, /RISK_MATRIX_FILE: classification\/risk\.json/);
+  assert.match(workflow, /--matrix-file \"\$RISK_MATRIX_FILE\"/);
+  assert.doesNotMatch(workflow, /toJSON\(needs\)/);
+});
+
 /** Build a compact matrix exactly like classify-risk.mjs writes it. */
 function matrixFor(fixtureName) {
   const result = classifyChange(loadFixture(fixtureName));
