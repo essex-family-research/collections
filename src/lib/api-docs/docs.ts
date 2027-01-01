@@ -23,7 +23,17 @@
  *   token = base64url(JSON payload) + "." + base64url(HMAC-SHA256(
  *     payload_b64, key)); payload {v:1, aud:"collections-docs", sub,
  *     role:"ADMIN"|"EDITOR", kind:"USER", exp, nonce:<hex>}.
- *   Key on this side: COLLECTIONS_ADMIN_ASSERTION_SECRET (never logged).
+ *   Key on this side: COLLECTIONS_ADMIN_ASSERTION_SECRET (never logged);
+ *   a configured secret shorter than 16 chars fails closed (503).
+ *
+ * Token-purpose separation (typ): platform tickets carry NO typ claim.
+ * The docs cookie is minted ONLY by this side's exchange and carries
+ * typ:"docs-cookie". The exchange requires the absence of typ (so a
+ * docs cookie cannot be replayed as a fresh ticket), and the cookie
+ * gate requires typ:"docs-cookie" (so a platform ticket cannot be used
+ * directly as the long-lived cookie). verifyDocsToken itself also
+ * enforces kind:"USER" and role ADMIN|EDITOR (defense in depth, not
+ * only actorFromDocsClaims).
  *
  * The assertion action is CATALOGUE_READ, the existing read action the
  * platform already mints and studio already authorizes; a dedicated
@@ -97,7 +107,12 @@ const nowSecOf = (deps: DocsDeps) => Math.floor((deps.now?.() ?? Date.now()) / 1
 
 export interface DocsTokenClaims {
   sub: string; role: string; kind: string; exp: number; nonce: string;
+  typ?: string;
 }
+
+export type DocsTokenPurpose = "ticket" | "cookie";
+export const DOCS_COOKIE_TYP = "docs-cookie";
+export const DOCS_SECRET_MIN_LENGTH = 16;
 
 /** Mint a docs ticket/cookie token in the exact agreed format. */
 export async function signDocsToken(
@@ -108,14 +123,15 @@ export async function signDocsToken(
 }
 
 /**
- * Verify a docs ticket/cookie token: signature, v, audience and expiry.
- * Malformed/bad signature/wrong audience/expired => 401; no key => 503.
- * Role/kind permission checks are the caller's (403 there).
+ * Verify a docs ticket/cookie token: signature, v, audience, expiry,
+ * token purpose (typ) and kind/role. Malformed/bad signature/wrong
+ * audience/expired/wrong purpose => 401; kind/role mismatch => 403;
+ * missing or too-short (<16) key => 503 (fail closed).
  */
 export async function verifyDocsToken(
-  token: string, secret: unknown, nowSec: number,
+  token: string, secret: unknown, nowSec: number, purpose?: DocsTokenPurpose,
 ): Promise<DocsTokenClaims> {
-  if (typeof secret !== "string" || secret.length === 0)
+  if (typeof secret !== "string" || secret.length < DOCS_SECRET_MIN_LENGTH)
     throw dependencyUnavailable("API docs are not configured.");
   const parts = typeof token === "string" ? token.split(".") : [];
   if (parts.length !== 2 || !parts[0] || !parts[1])
@@ -137,11 +153,26 @@ export async function verifyDocsToken(
       typeof claims.sub !== "string" || claims.sub.length === 0 || claims.sub.length > 128 ||
       typeof claims.role !== "string" || typeof claims.kind !== "string" ||
       typeof claims.exp !== "number" || !Number.isInteger(claims.exp) || claims.exp <= nowSec ||
-      typeof claims.nonce !== "string" || !/^[0-9a-f]{16,128}$/i.test(claims.nonce))
+      typeof claims.nonce !== "string" || !/^[0-9a-f]{16,128}$/i.test(claims.nonce) ||
+      (claims.typ !== undefined && typeof claims.typ !== "string"))
     throw unauthenticated("Docs sign-in is invalid or expired.");
+  // Purpose separation: tickets (platform-minted) have no typ claim;
+  // cookies (minted by the exchange below) must carry typ:"docs-cookie".
+  if (purpose === "cookie" && claims.typ !== DOCS_COOKIE_TYP)
+    throw unauthenticated("Docs sign-in is invalid or expired.");
+  if (purpose === "ticket" && claims.typ !== undefined)
+    throw unauthenticated("Docs sign-in is invalid or expired.");
+  // Defense in depth: the verifier itself enforces the human Admin/Editor
+  // requirement, not only actorFromDocsClaims (403, not 401, for a validly
+  // signed token whose kind/role does not qualify).
+  if (claims.kind !== "USER")
+    throw forbidden("A human Admin or Editor sign-in is required for the API docs.");
+  if (claims.role !== "ADMIN" && claims.role !== "EDITOR")
+    throw forbidden("A current Admin or Editor grant is required for the API docs.");
   return {
     sub: claims.sub, role: claims.role, kind: claims.kind,
     exp: claims.exp, nonce: claims.nonce,
+    ...(typeof claims.typ === "string" ? { typ: claims.typ } : {}),
   };
 }
 
@@ -184,11 +215,13 @@ async function requireDocsAdminViaCookie(
   if (!cookie) return null;
   let claims: DocsTokenClaims;
   try {
-    claims = await verifyDocsToken(cookie, env.COLLECTIONS_ADMIN_ASSERTION_SECRET, nowSecOf(deps));
+    claims = await verifyDocsToken(cookie, env.COLLECTIONS_ADMIN_ASSERTION_SECRET, nowSecOf(deps), "cookie");
   } catch (error) {
-    // Unconfigured key fails closed; an invalid/expired cookie falls back
-    // to the assertion-header path (which 401s when no assertion is sent).
-    if (error instanceof AdminError && error.status === 503) throw error;
+    // Unconfigured/too-short key (503) and kind/role mismatch (403) fail
+    // closed; only an invalid/expired/wrong-purpose cookie (401) falls
+    // back to the assertion-header path (which 401s with no assertion).
+    if (error instanceof AdminError && error.status !== 401) throw error;
+    if (!(error instanceof AdminError)) throw error;
     return null;
   }
   return actorFromDocsClaims(claims, env, deps);
@@ -284,11 +317,12 @@ export async function docsExchangeResponse(
     if (typeof token !== "string" || token.length === 0)
       throw unauthenticated("A docs sign-in ticket is required.");
     const secret = env.COLLECTIONS_ADMIN_ASSERTION_SECRET;
-    const claims = await verifyDocsToken(token, secret, nowSecOf(deps));
+    const claims = await verifyDocsToken(token, secret, nowSecOf(deps), "ticket");
     const actor = await actorFromDocsClaims(claims, env, deps);
     const cookieToken = await signDocsToken({
       v: 1, aud: DOCS_AUDIENCE, sub: actor.actorId, role: actor.grant,
-      kind: "USER", exp: nowSecOf(deps) + DOCS_COOKIE_TTL_SECONDS, nonce: randomHex(),
+      kind: "USER", typ: DOCS_COOKIE_TYP,
+      exp: nowSecOf(deps) + DOCS_COOKIE_TTL_SECONDS, nonce: randomHex(),
     }, secret as string);
     return new Response(JSON.stringify({ redirect: "/api/docs" }), {
       status: 200,

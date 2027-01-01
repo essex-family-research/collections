@@ -294,3 +294,90 @@ test("api docs exchange page: public HTML, no spec or Scalar bundle reference", 
   assert.ok(body.includes("/api/docs/exchange"));
   assert.ok(!body.includes("api-docs-spec") && !body.includes("@scalar") && !body.includes("openapi") && !body.includes("\"paths\""));
 });
+
+/* DeepSeek QA Low fixes: typ purpose separation, verifier kind/role
+ * enforcement, secret floor, and redirect headers. */
+
+test("api docs typ separation: minted cookie carries typ docs-cookie and cannot be replayed to exchange", async () => {
+  const res = await docs.docsExchangeResponse(exchangeRequest(ticketToken()), env, depsFor("ADMIN"));
+  assert.equal(res.status, 200);
+  const cookie = cookieOf(res);
+  const cookieToken = cookie.split("=")[1];
+  const payload = JSON.parse(Buffer.from(cookieToken.split(".")[0], "base64url").toString("utf8"));
+  assert.equal(payload.typ, "docs-cookie");
+  const replay = await docs.docsExchangeResponse(exchangeRequest(cookieToken), env, depsFor("ADMIN"));
+  assert.equal(replay.status, 401);
+  assert.equal(replay.headers.get("set-cookie"), null);
+  assert.ok(!(await replay.text()).includes(SPEC_MARKER));
+});
+
+test("api docs typ separation: ticket (no typ) presented as gate cookie is rejected", async () => {
+  const res = await docs.docsSpecResponse(
+    new Request("https://x.test/api/docs/openapi.json", {
+      headers: { Cookie: `essexfr.docs=${ticketToken()}` },
+    }),
+    env, spec, depsFor("ADMIN"));
+  assert.equal(res.status, 401);
+  assert.ok(!(await res.text()).includes(SPEC_MARKER));
+  // A token with some other typ is neither a valid ticket nor cookie.
+  const wrongTyp = await docs.docsExchangeResponse(
+    exchangeRequest(ticketToken({ typ: "something-else" })), env, depsFor("ADMIN"));
+  assert.equal(wrongTyp.status, 401);
+  assert.equal(wrongTyp.headers.get("set-cookie"), null);
+});
+
+test("api docs verifier: verifyDocsToken itself enforces kind USER and role ADMIN/EDITOR", async () => {
+  const now = Math.floor(Date.now() / 1000);
+  for (const overrides of [{ role: "MEMBER" }, { kind: "SERVICE" }, { kind: "MUSE" }]) {
+    await assert.rejects(
+      docs.verifyDocsToken(ticketToken(overrides), SECRET, now),
+      (error) => error.status === 403);
+  }
+  const ok = await docs.verifyDocsToken(ticketToken({ role: "EDITOR" }), SECRET, now);
+  assert.equal(ok.role, "EDITOR");
+  assert.equal(ok.kind, "USER");
+  assert.equal(ok.typ, undefined);
+});
+
+test("api docs secret floor: secret shorter than 16 chars fails closed 503", async () => {
+  const shortSecret = "short-secret";
+  assert.ok(shortSecret.length < 16);
+  const shortEnv = { COLLECTIONS_ADMIN_ASSERTION_SECRET: shortSecret };
+  const exchange = await docs.docsExchangeResponse(
+    exchangeRequest(ticketToken({}, shortSecret)), shortEnv, depsFor("ADMIN"));
+  assert.equal(exchange.status, 503);
+  assert.equal(exchange.headers.get("set-cookie"), null);
+  const cookieToken = ticketToken({ typ: "docs-cookie" }, shortSecret);
+  const gated = await docs.docsSpecResponse(
+    new Request("https://x.test/api/docs/openapi.json", {
+      headers: { Cookie: `essexfr.docs=${cookieToken}` },
+    }),
+    shortEnv, spec, depsFor("ADMIN"));
+  assert.equal(gated.status, 503);
+  assert.ok(!(await gated.text()).includes(SPEC_MARKER));
+  await assert.rejects(
+    docs.verifyDocsToken(ticketToken({}, shortSecret), shortSecret, Math.floor(Date.now() / 1000)),
+    (error) => error.status === 503);
+});
+
+test("api docs redirect: HTML redirect responses carry DOCS_HEADERS", async () => {
+  const direct = docs.docsRedirectResponse();
+  assert.equal(direct.status, 302);
+  assert.equal(direct.headers.get("location"), PLATFORM_ENTRY);
+  assert.equal(direct.headers.get("cache-control"), "no-store");
+  assert.equal(direct.headers.get("x-robots-tag"), "noindex");
+  assert.equal(direct.headers.get("referrer-policy"), "no-referrer");
+  assert.equal(direct.headers.get("x-content-type-options"), "nosniff");
+  const viaSpec = await docs.docsSpecResponse(
+    new Request("https://x.test/api/docs/openapi.json", { headers: { Accept: "text/html" } }),
+    env, spec, depsFor("ADMIN"));
+  assert.equal(viaSpec.status, 302);
+  assert.equal(viaSpec.headers.get("cache-control"), "no-store");
+  assert.equal(viaSpec.headers.get("x-robots-tag"), "noindex");
+  assert.equal(viaSpec.headers.get("referrer-policy"), "no-referrer");
+  // The Astro page must put DOCS_HEADERS on the redirect response it
+  // returns (headers set on Astro.response do not travel with it).
+  const pageSource = readFileSync(new URL("../../src/pages/api/docs/index.astro", import.meta.url), "utf8");
+  assert.ok(pageSource.includes("headers: { Location: auth.redirect, ...DOCS_HEADERS }"),
+    "docs page redirect must include DOCS_HEADERS");
+});
