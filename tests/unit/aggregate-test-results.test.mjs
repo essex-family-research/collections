@@ -330,10 +330,20 @@ test("workflow forbids pull_request_target and continue-on-error", () => {
 // ---------------------------------------------------------------------------
 // Secret-reference guard (Michael's approval, 2027-01-01):
 // exactly ONE secret reference is allowed anywhere in ci.yml —
-// `secrets.WILLS_DEV_DATABASE_URL` as the env value of WILLS_DEV_DATABASE_URL
-// in the integration-tests job's job-level env block. Every other
-// `secrets.<NAME>` reference is forbidden, and the allowed reference must
-// never appear inside a run: block. Production credentials stay forbidden.
+// the env entry `WILLS_DEV_DATABASE_URL: ${{ secrets.WILLS_DEV_DATABASE_URL }}`
+// in the integration-tests job's job-level env block. EVERY other occurrence
+// of the `secrets` context token is forbidden, regardless of syntax:
+//   secrets.NAME (dot), secrets['NAME'] (index), toJSON(secrets),
+//   bare `secrets`, in any casing, in env values or run: blocks alike.
+// Rationale: a dot-syntax-only regex can be bypassed with index access or by
+// passing the whole secrets context around. The guard therefore flags any
+// word-boundary `secrets` token (case-insensitive) in ci.yml text except that
+// single exact approved line. The guard scans ci.yml text only — the fixture
+// strings below live in this test file, not in ci.yml. Current ci.yml contains
+// no other `secrets` word (no comments etc.), so no further scoping is needed;
+// if a legitimate mention is ever added, tighten ALLOWED_SECRET_ENV_LINE
+// handling rather than relaxing the token rule. Production credentials stay
+// absolutely forbidden.
 // ---------------------------------------------------------------------------
 
 const ALLOWED_SECRET_REF = "secrets.WILLS_DEV_DATABASE_URL";
@@ -371,7 +381,9 @@ function jobSlices(lines) {
   if (jobsStart === -1) return [];
   const headers = [];
   for (let i = jobsStart + 1; i < lines.length; i++) {
-    const m = /^ {2}([a-z][a-z0-9-]*):$/.exec(lines[i]);
+    // Valid GitHub job IDs: letters, digits, underscore, hyphen;
+    // must start with a letter or underscore.
+    const m = /^ {2}([A-Za-z_][A-Za-z0-9_-]*):$/.exec(lines[i]);
     if (m) headers.push({ name: m[1], line: i });
   }
   return headers.map((h, i) => ({
@@ -433,19 +445,35 @@ function findSecretViolations(text) {
   }
 
   let allowedCount = 0;
-  for (const m of text.matchAll(/secrets\.[A-Za-z0-9_]*/g)) {
+  // Flag ANY occurrence of the `secrets` context token — word-boundary,
+  // case-insensitive — covering secrets.NAME, secrets['NAME'],
+  // toJSON(secrets), and bare `secrets`, anywhere in the text. The only
+  // exception is a match sitting on the exact approved env line inside the
+  // approved job's job-level env block (allowedLines).
+  const tokenChar = /[A-Za-z0-9_$.'"\[\](){}-]/;
+  const snippetAt = (index) => {
+    let start = index;
+    let end = index;
+    while (start > 0 && tokenChar.test(text[start - 1])) start--;
+    while (end < text.length && tokenChar.test(text[end])) end++;
+    return text.slice(start, end);
+  };
+  for (const m of text.matchAll(/\bsecrets\b/gi)) {
     const lineIdx = lineOf(m.index);
-    if (m[0] === ALLOWED_SECRET_REF && allowedLines.has(lineIdx)) {
+    if (allowedLines.has(lineIdx)) {
       allowedCount += 1;
       continue;
     }
-    if (m[0] === ALLOWED_SECRET_REF) {
-      if (runRanges.some(([s, e]) => lineIdx >= s && lineIdx <= e)) {
-        violations.push(
-          `line ${lineIdx + 1}: ${ALLOWED_SECRET_REF} must never appear in a run: block`,
-        );
-        continue;
-      }
+    const inRun = runRanges.some(([s, e]) => lineIdx >= s && lineIdx <= e);
+    const isApprovedRef = text.startsWith(ALLOWED_SECRET_REF, m.index);
+    if (inRun) {
+      violations.push(
+        `line ${lineIdx + 1}: secrets context must never appear in a ` +
+          `run: block (${snippetAt(m.index)})`,
+      );
+      continue;
+    }
+    if (isApprovedRef) {
       const owning = jobs.find((j) => lineIdx >= j.start && lineIdx <= j.end);
       violations.push(
         `line ${lineIdx + 1}: ${ALLOWED_SECRET_REF} is allowed only as the ` +
@@ -454,7 +482,9 @@ function findSecretViolations(text) {
       );
       continue;
     }
-    violations.push(`line ${lineIdx + 1}: forbidden reference ${m[0]}`);
+    violations.push(
+      `line ${lineIdx + 1}: forbidden reference ${snippetAt(m.index)}`,
+    );
   }
 
   if (allowedCount !== 1) {
@@ -608,6 +638,150 @@ test("guard rejects any other secrets. reference", () => {
   assert.ok(
     noneViolations.some((v) => v.includes("found 0")),
     noneViolations.join("\n"),
+  );
+});
+
+test("guard rejects index-syntax secrets access inside a run: block", () => {
+  const indexForm = [
+    "name: CI",
+    "",
+    "on: pull_request",
+    "",
+    "jobs:",
+    "  integration-tests:",
+    "    runs-on: ubuntu-latest",
+    "    env:",
+    "      WILLS_DEV_DATABASE_URL: ${{ secrets.WILLS_DEV_DATABASE_URL }}",
+    "    steps:",
+    "      - name: Index access bypass",
+    "        run: echo ${{ secrets['OTHER_SECRET'] }}",
+    "",
+  ].join("\n");
+  const violations = findSecretViolations(indexForm);
+  assert.ok(violations.length > 0, "secrets['...'] index form must fail");
+  assert.ok(
+    violations.some((v) => v.includes("secrets['OTHER_SECRET']")),
+    violations.join("\n"),
+  );
+});
+
+test("guard rejects toJSON(secrets) inside a run: block", () => {
+  const toJSONForm = [
+    "name: CI",
+    "",
+    "on: pull_request",
+    "",
+    "jobs:",
+    "  integration-tests:",
+    "    runs-on: ubuntu-latest",
+    "    env:",
+    "      WILLS_DEV_DATABASE_URL: ${{ secrets.WILLS_DEV_DATABASE_URL }}",
+    "    steps:",
+    "      - name: Whole-context leak",
+    "        run: echo ${{ toJSON(secrets) }}",
+    "",
+  ].join("\n");
+  const violations = findSecretViolations(toJSONForm);
+  assert.ok(violations.length > 0, "toJSON(secrets) must fail");
+  assert.ok(
+    violations.some((v) => v.includes("toJSON(secrets)")),
+    violations.join("\n"),
+  );
+});
+
+test("guard rejects a bare secrets reference in another job env", () => {
+  const bareSecrets = [
+    "name: CI",
+    "",
+    "on: pull_request",
+    "",
+    "jobs:",
+    "  integration-tests:",
+    "    runs-on: ubuntu-latest",
+    "    env:",
+    "      WILLS_DEV_DATABASE_URL: ${{ secrets.WILLS_DEV_DATABASE_URL }}",
+    "    steps:",
+    "      - name: Integration tests",
+    "        run: npm run test:integration",
+    "  build:",
+    "    runs-on: ubuntu-latest",
+    "    env:",
+    "      LEAK: ${{ secrets }}",
+    "    steps:",
+    "      - name: Build",
+    "        run: npm run build",
+    "",
+  ].join("\n");
+  const violations = findSecretViolations(bareSecrets);
+  assert.ok(violations.length > 0, "bare secrets context must fail");
+  assert.ok(
+    violations.some((v) => v.includes("forbidden reference secrets")),
+    violations.join("\n"),
+  );
+});
+
+test("guard rejects a duplicate approved env line", () => {
+  const duplicate = [
+    "name: CI",
+    "",
+    "on: pull_request",
+    "",
+    "jobs:",
+    "  integration-tests:",
+    "    runs-on: ubuntu-latest",
+    "    env:",
+    "      WILLS_DEV_DATABASE_URL: ${{ secrets.WILLS_DEV_DATABASE_URL }}",
+    "      WILLS_DEV_DATABASE_URL: ${{ secrets.WILLS_DEV_DATABASE_URL }}",
+    "    steps:",
+    "      - name: Integration tests",
+    "        run: npm run test:integration",
+    "",
+  ].join("\n");
+  const violations = findSecretViolations(duplicate);
+  assert.ok(violations.length > 0, "duplicate approved env line must fail");
+  assert.ok(
+    violations.some((v) => v.includes("found 2")),
+    violations.join("\n"),
+  );
+});
+
+test("guard rejects the approved env line in a job with a mixed-case/underscore ID", () => {
+  // jobSlices must recognize valid GitHub job IDs beyond lowercase-hyphen
+  // (letters, digits, underscore, hyphen; leading letter or underscore),
+  // otherwise the misplaced line would be mis-attributed to a later job's
+  // slice and wrongly counted as approved.
+  const otherJobId = [
+    "name: CI",
+    "",
+    "on: pull_request",
+    "",
+    "jobs:",
+    "  Other_Job:",
+    "    runs-on: ubuntu-latest",
+    "    env:",
+    "      WILLS_DEV_DATABASE_URL: ${{ secrets.WILLS_DEV_DATABASE_URL }}",
+    "    steps:",
+    "      - name: Integration tests",
+    "        run: npm run test:integration",
+    "  integration-tests:",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - name: Integration tests",
+    "        run: npm run test:integration",
+    "",
+  ].join("\n");
+  const violations = findSecretViolations(otherJobId);
+  assert.ok(
+    violations.length > 0,
+    "approved env line moved into Other_Job must fail",
+  );
+  assert.ok(
+    violations.some((v) => v.includes("found in job: Other_Job")),
+    violations.join("\n"),
+  );
+  assert.ok(
+    violations.some((v) => v.includes("found 0")),
+    violations.join("\n"),
   );
 });
 
